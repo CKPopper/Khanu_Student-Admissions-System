@@ -126,17 +126,17 @@ export const StatusCheckTab: React.FC = () => {
   return (
     <div className="space-y-6 animate-soft-enter">
       {/* Institutional Hero Split */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#162D50] border border-slate-200">
-        <CampusBanner className="h-52 sm:h-60 opacity-45" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0F213D]/95 via-[#162D50]/85 to-[#162D50]/45" />
+      <section className="relative rounded-2xl overflow-hidden bg-[#4B236E] border border-[#DDD1EB]">
+        <CampusBanner className="h-52 sm:h-60 opacity-85" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#361752]/92 via-[#4B236E]/68 to-[#4B236E]/15" />
         <div className="absolute inset-0 flex flex-col justify-end sm:justify-center p-5 sm:p-8 lg:p-10 text-white">
-          <p className="text-xs sm:text-sm font-normal text-[#E5C97B] mb-1">
+          <p className="text-xs sm:text-sm font-normal text-[#E9DAF5] mb-1">
             ปีการศึกษา {SCHOOL_INFO.academicYear} · {SCHOOL_INFO.district}
           </p>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight leading-tight max-w-2xl [text-wrap:balance]">
             ตรวจสอบสถานะการสมัครและผลการคัดเลือก
           </h1>
-          <p className="mt-2 text-sm sm:text-base text-slate-200 max-w-xl leading-relaxed">
+          <p className="mt-2 text-sm sm:text-base text-white/90 max-w-xl leading-relaxed">
             กรอกเลขประจำตัวประชาชน 13 หลัก เพื่อติดตามการตรวจสอบเอกสาร ประกาศผลคัดเลือก และเข้าสู่ขั้นตอนการมอบตัวออนไลน์
           </p>
         </div>
@@ -161,7 +161,7 @@ export const StatusCheckTab: React.FC = () => {
                 value={inputId}
                 onChange={(e) => setInputId(sanitizeDigits(e.target.value, 13))}
                 placeholder="กรอกเลขประจำตัวประชาชน 13 หลัก"
-                className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
               <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-mono tabular-nums">
                 {inputId.length}/13
@@ -170,7 +170,7 @@ export const StatusCheckTab: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="h-12 px-6 rounded-xl bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              className="h-12 px-6 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
             >
               {loading ? (
                 <>
@@ -212,7 +212,7 @@ export const StatusCheckTab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => jumpToStudentTabWithId('step1', inputId)}
-                className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-[#162D50] underline underline-offset-4 hover:opacity-80"
+                className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-[#4B236E] underline underline-offset-4 hover:opacity-80"
               >
                 <span>ไปสมัครเรียนในขั้นตอนที่ 1</span>
                 <ArrowRight className="w-4 h-4" />
@@ -332,7 +332,7 @@ export const StatusCheckTab: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => jumpToStudentTabWithId('step2', result.NationalID)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] text-white text-xs sm:text-sm font-medium transition-colors"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium transition-colors"
                         >
                           <span>ไปบันทึกข้อมูลมอบตัว (ขั้นที่ 2)</span>
                           <ArrowRight className="w-4 h-4" />
@@ -340,7 +340,7 @@ export const StatusCheckTab: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => jumpToStudentTabWithId('step3', result.NationalID)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-slate-50 text-[#162D50] border border-slate-300 text-xs sm:text-sm font-medium transition-colors"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-slate-50 text-[#4B236E] border border-slate-300 text-xs sm:text-sm font-medium transition-colors"
                         >
                           <span>ส่งหลักฐานเพิ่มเติม (ขั้นที่ 3)</span>
                         </button>
@@ -437,21 +437,21 @@ export const StatusCheckTab: React.FC = () => {
       {!result && !errorMsg && !loading && (
         <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <p className="text-xs font-medium text-[#162D50] mb-1">01. รับสมัครเบื้องต้น</p>
+            <p className="text-xs font-medium text-[#4B236E] mb-1">01. รับสมัครเบื้องต้น</p>
             <p className="text-sm font-medium text-slate-900">กรอกใบสมัครและแนบ ปพ.1 / ปพ.7</p>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               ระบบบีบอัดไฟล์รูปภาพอัตโนมัติและออกใบยืนยันการสมัครสำหรับสั่งพิมพ์
             </p>
           </div>
           <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <p className="text-xs font-medium text-[#162D50] mb-1">02. บันทึกข้อมูลมอบตัว</p>
+            <p className="text-xs font-medium text-[#4B236E] mb-1">02. บันทึกข้อมูลมอบตัว</p>
             <p className="text-sm font-medium text-slate-900">กรอกประวัติ DMC และผู้ปกครอง</p>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               เปิดให้ดำเนินการเฉพาะผู้ที่ผ่านขั้นที่ 1 และมีผลคัดเลือกเป็นตัวจริง
             </p>
           </div>
           <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <p className="text-xs font-medium text-[#162D50] mb-1">03. ส่งเอกสารเพิ่มเติม</p>
+            <p className="text-xs font-medium text-[#4B236E] mb-1">03. ส่งเอกสารเพิ่มเติม</p>
             <p className="text-sm font-medium text-slate-900">อัปโหลดหลักฐานฉบับสมบูรณ์</p>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               ส่ง ปพ.1 ฉบับสมบูรณ์ ทะเบียนบ้าน และบัตรประชาชนเพื่อจบขั้นตอนมอบตัว

@@ -348,13 +348,13 @@ export const Step2FormTab: React.FC = () => {
             value={lookupId}
             onChange={(e) => setLookupId(sanitizeDigits(e.target.value, 13))}
             placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
-            className="flex-1 h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+            className="flex-1 h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
           />
           <button
             type="button"
             disabled={verifying}
             onClick={() => verifyEligibility(lookupId)}
-            className="h-11 px-6 rounded-lg bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            className="h-11 px-6 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
           >
             {verifying ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -400,7 +400,7 @@ export const Step2FormTab: React.FC = () => {
           <button
             type="button"
             onClick={() => jumpToStudentTabWithId('step3', savedRecord.NationalID)}
-            className="px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
+            className="px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
           >
             ไปขั้นที่ 3 (ส่งเอกสารเพิ่มเติม)
           </button>
@@ -465,7 +465,7 @@ export const Step2FormTab: React.FC = () => {
                   value={nameEN}
                   onChange={(e) => setNameEN(e.target.value)}
                   placeholder="เช่น Mr. Kittipong Jaiman"
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
                 />
               </div>
               <div>
@@ -477,7 +477,7 @@ export const Step2FormTab: React.FC = () => {
                   required
                   value={nationality}
                   onChange={(e) => setNationality(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
                 />
               </div>
             </div>
@@ -500,7 +500,7 @@ export const Step2FormTab: React.FC = () => {
                   type="checkbox"
                   checked={consentSensitive}
                   onChange={(e) => setConsentSensitive(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#162D50] focus:ring-[#162D50]"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#4B236E] focus:ring-[#4B236E]"
                 />
                 <span>
                   ข้าพเจ้ายินยอมให้โรงเรียนเก็บรวบรวมข้อมูลศาสนา กรุ๊ปเลือด และข้อมูลสุขภาพเพื่อดูแลความปลอดภัยและจัดกิจกรรมของนักเรียน (<span className="font-mono text-xs">ConsentSensitive</span>)
@@ -792,7 +792,7 @@ export const Step2FormTab: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="h-12 px-8 rounded-xl bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+              className="h-12 px-8 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
             >
               {submitting ? (
                 <>

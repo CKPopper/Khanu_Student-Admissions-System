@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
   Clock,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   History,
   Loader2,
@@ -13,6 +16,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useMockStore } from '../../mockStore';
@@ -34,15 +38,18 @@ import {
 import { SchoolEmblem } from '../SchoolImages';
 import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
 import { AdminLogsPanel } from './AdminLogsPanel';
+import { AnalyticsPanel } from './AnalyticsPanel';
 import { CsvImportPanel } from './CsvImportPanel';
+import { StaffManagementPanel } from './StaffManagementPanel';
 import { StudentReviewModal } from './StudentReviewModal';
 
-type AdminTab = 'students' | 'import' | 'logs';
+type AdminTab = 'analytics' | 'students' | 'import' | 'staff' | 'logs';
 
 export const AdminPortal: React.FC = () => {
   const {
     adminToken,
     adminUser,
+    adminRole,
     failedLoginAttempts,
     maxLoginAttempts,
     adminLogin,
@@ -56,10 +63,12 @@ export const AdminPortal: React.FC = () => {
     resetMockData,
   } = useMockStore();
 
+  const isSuperAdmin = adminRole === 'superadmin';
   const [refreshing, setRefreshing] = useState(false);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<{ code?: string; message: string } | null>(null);
 
@@ -117,7 +126,14 @@ export const AdminPortal: React.FC = () => {
       return;
     }
     setPassword('');
+    setShowPassword(false);
   };
+
+  useEffect(() => {
+    if (!isSuperAdmin && (activeTab === 'import' || activeTab === 'staff')) {
+      setActiveTab('students');
+    }
+  }, [isSuperAdmin, activeTab]);
 
   const handleLogout = async () => {
     await adminLogout();
@@ -195,12 +211,12 @@ export const AdminPortal: React.FC = () => {
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm animate-soft-enter space-y-6">
           <div className="flex flex-col items-center text-center">
-            <SchoolEmblem className="w-16 h-16 border border-slate-200 mb-3" />
-            <h1 className="text-xl font-semibold text-[#162D50]">
+            <SchoolEmblem className="w-20 h-20 mb-3" />
+            <h1 className="text-xl font-semibold text-[#4B236E]">
               ระบบจัดการรับสมัครสำหรับเจ้าหน้าที่
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              {SCHOOL_INFO.name} · หน้าจอผู้ดูแลระบบ (admin.html)
+              {SCHOOL_INFO.name} · หน้าจอผู้ดูแลระบบ
             </p>
           </div>
 
@@ -235,7 +251,7 @@ export const AdminPortal: React.FC = () => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="admin"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -243,23 +259,33 @@ export const AdminPortal: React.FC = () => {
               <label htmlFor="admin-password" className="block text-xs font-medium text-slate-700 mb-1.5">
                 รหัสผ่าน (Password)
               </label>
-              <input
-                id="admin-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                disabled={isLocked}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
-              />
+              <div className="relative">
+                <input
+                  id="admin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  disabled={isLocked}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-[#4B236E]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
               disabled={loggingIn || isLocked}
-              className="w-full h-11 rounded-xl bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full h-11 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
             >
               {loggingIn ? (
                 <>
@@ -269,19 +295,20 @@ export const AdminPortal: React.FC = () => {
               ) : isLocked ? (
                 <>
                   <Lock className="w-4 h-4" />
-                  <span>ระงับชั่วคราว (RATE_LIMITED)</span>
+                  <span>ระงับชั่วคราว</span>
                 </>
               ) : (
-                <span>เข้าสู่ระบบ (adminLogin)</span>
+                <span>เข้าสู่ระบบ</span>
               )}
             </button>
           </form>
 
           {USE_MOCK_DATA && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-slate-700">โหมดจำลองสำหรับทดสอบสิทธิ์:</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  บัญชีทดสอบ: <strong className="font-mono text-slate-900">admin</strong> /{' '}
+                  Super Admin: <strong className="font-mono text-slate-900">admin</strong> /{' '}
                   <strong className="font-mono text-slate-900">1234</strong>
                 </span>
                 <button
@@ -291,13 +318,30 @@ export const AdminPortal: React.FC = () => {
                     setPassword('1234');
                   }}
                   disabled={isLocked}
-                  className="text-[#162D50] font-medium hover:underline disabled:opacity-40"
+                  className="text-[#4B236E] font-medium hover:underline disabled:opacity-40"
+                >
+                  กรอกอัตโนมัติ
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Staff: <strong className="font-mono text-slate-900">staff01</strong> /{' '}
+                  <strong className="font-mono text-slate-900">1234</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsername('staff01');
+                    setPassword('1234');
+                  }}
+                  disabled={isLocked}
+                  className="text-[#4B236E] font-medium hover:underline disabled:opacity-40"
                 >
                   กรอกอัตโนมัติ
                 </button>
               </div>
               <p className="text-[11px] text-slate-500">
-                กรอกผิด {failedLoginAttempts}/{maxLoginAttempts} ครั้ง (ผิดครบ 5 ครั้งระบบจะแจ้ง RATE_LIMITED)
+                กรอกผิด {failedLoginAttempts}/{maxLoginAttempts} ครั้ง (ผิดครบ 5 ครั้งระบบจะระงับชั่วคราว)
               </p>
               {isLocked && (
                 <button
@@ -306,7 +350,7 @@ export const AdminPortal: React.FC = () => {
                     resetMockData();
                     setLoginError(null);
                   }}
-                  className="text-[#162D50] font-medium underline underline-offset-2"
+                  className="text-[#4B236E] font-medium underline underline-offset-2"
                 >
                   ปลดล็อกโหมดจำลอง (รีเซ็ตตัวนับ)
                 </button>
@@ -317,10 +361,10 @@ export const AdminPortal: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewMode('student')}
-            className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-slate-500 hover:text-[#162D50] transition-colors"
+            className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-slate-500 hover:text-[#4B236E] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>กลับไปหน้าฝั่งนักเรียน (index.html)</span>
+            <span>กลับไปหน้าฝั่งนักเรียน</span>
           </button>
         </div>
       </div>
@@ -334,13 +378,16 @@ export const AdminPortal: React.FC = () => {
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <SchoolEmblem className="w-9 h-9 border border-slate-200" />
+            <SchoolEmblem className="w-10 h-10" />
             <div className="min-w-0">
-              <p className="text-sm sm:text-base font-semibold text-[#162D50] truncate">
+              <p className="text-sm sm:text-base font-semibold text-[#4B236E] truncate">
                 {SCHOOL_INFO.name}
               </p>
               <p className="text-[11px] text-slate-500 truncate">
-                ระบบบริหารการรับสมัคร · ผู้ใช้ <span className="font-mono">{adminUser}</span>
+                ระบบบริหารการรับสมัคร · <span className="font-mono text-slate-700">{adminUser}</span> ·{' '}
+                <span className={isSuperAdmin ? 'text-[#4B236E] font-medium' : 'text-slate-600'}>
+                  {isSuperAdmin ? 'ผู้ดูแลระบบหลัก' : 'เจ้าหน้าที่ทั่วไป (Staff)'}
+                </span>
               </p>
             </div>
           </div>
@@ -423,11 +470,11 @@ export const AdminPortal: React.FC = () => {
           </div>
         </section>
 
-        {/* Live Config Controls (shown when connected to GAS) */}
-        {!USE_MOCK_DATA && (
-          <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        {/* Live Config Controls (Super Admin only when connected to GAS) */}
+        {!USE_MOCK_DATA && isSuperAdmin && (
+          <section className="no-print bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-[#162D50]">ควบคุมระบบเปิด-ปิด (ชีต Config):</span>
+              <span className="text-xs font-semibold text-[#4B236E]">ควบคุมระบบเปิด-ปิด:</span>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {(
@@ -467,45 +514,79 @@ export const AdminPortal: React.FC = () => {
           </section>
         )}
 
+        {/* Staff Refresh Bar (no open-close controls) */}
+        {!USE_MOCK_DATA && !isSuperAdmin && (
+          <div className="no-print flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-600">
+            <span>
+              สิทธิ์เจ้าหน้าที่ทั่วไป (Staff) — สามารถตรวจเอกสาร แก้ไขข้อมูล และดูสารสนเทศได้
+            </span>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void handleRefreshFromGas()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-700 disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>รีเฟรชข้อมูล</span>
+            </button>
+          </div>
+        )}
+
         {/* Sub-navigation Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl overflow-x-auto">
             {[
-              { id: 'students' as AdminTab, label: 'รายชื่อผู้สมัคร (adminGetAll)', icon: Users },
-              { id: 'import' as AdminTab, label: 'นำเข้าผล CSV', icon: FileSpreadsheet },
-              { id: 'logs' as AdminTab, label: 'ประวัติการแก้ไข (Admin_Logs)', icon: History },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
-                    active
-                      ? 'bg-white text-[#162D50] shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+              { id: 'analytics' as AdminTab, label: 'สารสนเทศ', icon: BarChart3, superOnly: false },
+              { id: 'students' as AdminTab, label: 'รายชื่อผู้สมัคร', icon: Users, superOnly: false },
+              { id: 'import' as AdminTab, label: 'นำเข้าผล CSV', icon: FileSpreadsheet, superOnly: true },
+              { id: 'staff' as AdminTab, label: 'สมัคร Staff', icon: UserPlus, superOnly: true },
+              { id: 'logs' as AdminTab, label: 'ประวัติการทำงาน', icon: History, superOnly: false },
+            ]
+              .filter((tab) => !tab.superOnly || isSuperAdmin)
+              .map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-white text-[#4B236E] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
           </div>
 
           {activeTab === 'students' && (
             <button
               type="button"
               onClick={() => exportStudentsToCSV(filteredStudents)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4" />
-              <span>Export CSV (UTF-8 BOM)</span>
+              <span>Export รายชื่อ CSV</span>
             </button>
           )}
         </div>
+
+        {/* Tab 0: Analytics Summary */}
+        {activeTab === 'analytics' && (
+          <AnalyticsPanel
+            students={students}
+            onJumpToList={({ level, track }) => {
+              if (level) setLevelFilter(level);
+              if (track) setTrackFilter(track);
+              setActiveTab('students');
+            }}
+          />
+        )}
 
         {/* Tab 1: Students Dashboard & Table */}
         {activeTab === 'students' && (
@@ -520,7 +601,7 @@ export const AdminPortal: React.FC = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="ค้นหาชื่อ, นามสกุล, เลขบัตร หรือเลขใบสมัคร"
-                    className="w-full h-10 pl-10 pr-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                    className="w-full h-10 pl-10 pr-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
                   />
                 </div>
                 <select
@@ -600,7 +681,7 @@ export const AdminPortal: React.FC = () => {
                         setStatusFilter('ALL');
                         setResultFilter('ALL');
                       }}
-                      className="text-slate-600 hover:text-[#162D50] underline underline-offset-2 px-2 py-1"
+                      className="text-slate-600 hover:text-[#4B236E] underline underline-offset-2 px-2 py-1"
                     >
                       ล้างตัวกรอง
                     </button>
@@ -637,7 +718,7 @@ export const AdminPortal: React.FC = () => {
                       {filteredStudents.map((student) => (
                         <tr key={student.NationalID} className="hover:bg-slate-50/70">
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <p className="font-mono text-xs font-semibold text-[#162D50] tabular-nums">
+                            <p className="font-mono text-xs font-semibold text-[#4B236E] tabular-nums">
                               {student.ApplicationNo}
                             </p>
                             <p className="font-mono text-[11px] text-slate-500 tabular-nums">
@@ -682,7 +763,7 @@ export const AdminPortal: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setEditingStudent(student)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-[#162D50] hover:text-white hover:border-[#162D50] text-xs font-medium text-slate-700 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-[#4B236E] hover:text-white hover:border-[#4B236E] text-xs font-medium text-slate-700 transition-colors"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>ตรวจ / แก้ไข</span>
@@ -701,10 +782,15 @@ export const AdminPortal: React.FC = () => {
           </section>
         )}
 
-        {/* Tab 2: Import CSV */}
-        {activeTab === 'import' && <CsvImportPanel />}
+        {/* Tab 2: Import CSV (Super Admin only) */}
+        {activeTab === 'import' && isSuperAdmin && <CsvImportPanel />}
 
-        {/* Tab 3: Admin Logs */}
+        {/* Tab 3: Staff Management (Super Admin only) */}
+        {activeTab === 'staff' && isSuperAdmin && (
+          <StaffManagementPanel onToast={showToast} />
+        )}
+
+        {/* Tab 4: Admin Logs */}
         {activeTab === 'logs' && <AdminLogsPanel />}
       </main>
 

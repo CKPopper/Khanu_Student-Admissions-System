@@ -137,8 +137,16 @@ export type ApiErrorCode =
   | 'RATE_LIMITED'
   | 'INVALID_CREDENTIALS'
   | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
   | 'VALIDATION_ERROR'
   | 'SERVER_BUSY';
+
+export type AdminRole = 'superadmin' | 'staff';
+
+export interface AdminAccountRecord {
+  Username: string;
+  Role: AdminRole;
+}
 
 export interface ApiResult<T> {
   ok: boolean;

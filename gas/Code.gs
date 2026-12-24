@@ -66,8 +66,9 @@ var VALID_ADMISSION_RESULTS = [
 ];
 
 /**
- * ตั้งค่า Sheet ทั้ง 4 แผ่น + โฟลเดอร์ Google Drive + บัญชีแอดมินเริ่มต้น (admin / 1234)
- * กด Run ครั้งแรกจากหน้า Apps Script Editor
+ * ตั้งค่า Sheet ทั้ง 4 แผ่น + โฟลเดอร์ Google Drive
+ * ไม่ฝังรหัสผ่านไว้ในโค้ด — หากต้องการตั้งหรือเปลี่ยนรหัส admin ให้ตั้งค่า Script Property ชื่อ
+ * ADMIN_INIT_PASSWORD แล้วรัน setAdminPasswordFromProperty() จากนั้นระบบจะลบ property อัตโนมัติ
  */
 function setupSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -86,17 +87,57 @@ function setupSheets() {
   }
 
   var adminSheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
-  if (adminSheet.getLastRow() === 1) {
-    var salt = Utilities.getUuid().slice(0, 16);
-    var hash = sha256Hex_(salt + ':1234');
-    adminSheet.getRange(2, 1, 1, 4).setValues([
-      ['admin', salt, hash, 'superadmin'],
-    ]);
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ADMIN_INIT_PASSWORD')) {
+    setAdminPasswordFromProperty();
+  } else if (adminSheet.getLastRow() === 1) {
+    Logger.log('ยังไม่มีบัญชีแอดมิน: กรุณาเพิ่ม Script Property ชื่อ ADMIN_INIT_PASSWORD ใน Project Settings แล้วกด Run ฟังก์ชัน setAdminPasswordFromProperty');
   }
 
   var folderId = getOrCreateRootFolderId_();
   Logger.log('ตั้งค่าเสร็จสมบูรณ์! โฟลเดอร์ Drive ID: ' + folderId);
-  Logger.log('บัญชีแอดมินเริ่มต้น: username=admin / password=1234 (ควรเปลี่ยนรหัสก่อนใช้งานจริง)');
+}
+
+/**
+ * ตั้งค่าหรือเปลี่ยนรหัสผ่านบัญชี admin (superadmin) อย่างปลอดภัยโดยไม่ฝังรหัสไว้ในโค้ด
+ * วิธีใช้:
+ * 1. ไปที่ Project Settings (รูปเฟือง) > Script Properties > Add script property
+ *    - Property: ADMIN_INIT_PASSWORD
+ *    - Value: รหัสผ่านที่ต้องการ (อย่างน้อย 8 ตัวอักษร)
+ * 2. กดบันทึก (Save script properties)
+ * 3. เลือกฟังก์ชัน setAdminPasswordFromProperty ด้านบน แล้วกด Run
+ *    (ระบบจะเข้ารหัสแบบสุ่ม Salt + SHA-256 ลงชีต Admins และลบ Property ทิ้งทันที)
+ */
+function setAdminPasswordFromProperty() {
+  var props = PropertiesService.getScriptProperties();
+  var newPassword = String(props.getProperty('ADMIN_INIT_PASSWORD') || '').trim();
+  if (!newPassword || newPassword.length < 8) {
+    throw new Error('กรุณาตั้งค่า Script Property ชื่อ ADMIN_INIT_PASSWORD (อย่างน้อย 8 ตัวอักษร) ก่อนรันฟังก์ชันนี้');
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var adminSheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+  var rows = adminSheet.getDataRange().getValues();
+  var salt = Utilities.getUuid().slice(0, 16);
+  var hash = sha256Hex_(salt + ':' + newPassword);
+  var updated = false;
+
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]).trim().toLowerCase() === 'admin') {
+      adminSheet.getRange(i + 1, 2, 1, 3).setValues([[salt, hash, 'superadmin']]);
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) {
+    adminSheet.appendRow(['admin', salt, hash, 'superadmin']);
+  }
+
+  props.deleteProperty('ADMIN_INIT_PASSWORD');
+  CacheService.getScriptCache().remove('fail_admin');
+  appendLog_('system', 'setAdminPassword', '-', 'ตั้ง/รีเซ็ตรหัสผ่านบัญชี admin ผ่าน Script Properties เรียบร้อย');
+  SpreadsheetApp.flush();
+  Logger.log('ตั้งรหัสผ่านบัญชี admin สำเร็จ และลบ ADMIN_INIT_PASSWORD ออกจาก Script Properties แล้ว');
 }
 
 /**
@@ -237,6 +278,14 @@ function doPost(e) {
         return jsonResponse_(handleAdminImportResults_(token, payload));
       case 'adminUpdateConfig':
         return jsonResponse_(handleAdminUpdateConfig_(token, payload));
+      case 'adminListAdmins':
+        return jsonResponse_(handleAdminListAdmins_(token));
+      case 'adminCreateStaff':
+        return jsonResponse_(handleAdminCreateStaff_(token, payload));
+      case 'adminResetStaffPassword':
+        return jsonResponse_(handleAdminResetStaffPassword_(token, payload));
+      case 'adminDeleteStaff':
+        return jsonResponse_(handleAdminDeleteStaff_(token, payload));
       default:
         return jsonResponse_({
           ok: false,
@@ -586,7 +635,13 @@ function handleAdminLogin_(payload) {
   var matched = null;
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim().toLowerCase() === username) {
-      matched = { username: String(rows[i][0]), salt: String(rows[i][1]), hash: String(rows[i][2]) };
+      var rawRole = String(rows[i][3] || 'staff').trim().toLowerCase();
+      matched = {
+        username: String(rows[i][0]).trim().toLowerCase(),
+        salt: String(rows[i][1]),
+        hash: String(rows[i][2]),
+        role: rawRole === 'superadmin' ? 'superadmin' : 'staff',
+      };
       break;
     }
   }
@@ -598,7 +653,7 @@ function handleAdminLogin_(payload) {
       return {
         ok: false,
         error: 'RATE_LIMITED',
-        message: 'กรอกรหัสผ่านผิดครบ 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว 15 นาที (RATE_LIMITED)',
+        message: 'กรอกรหัสผ่านผิดครบ 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว 15 นาที',
       };
     }
     return {
@@ -610,23 +665,30 @@ function handleAdminLogin_(payload) {
 
   cache.remove(failKey);
   var token = 'kw-' + Utilities.getUuid().replace(/-/g, '');
-  cache.put('tok_' + token, matched.username, TOKEN_TTL_SECONDS);
-  appendLog_(matched.username, 'adminLogin', '-', 'เข้าสู่ระบบจัดการรับสมัครสำเร็จ');
-  return { ok: true, data: { token: token, username: matched.username } };
+  cache.put(
+    'tok_' + token,
+    JSON.stringify({ username: matched.username, role: matched.role }),
+    TOKEN_TTL_SECONDS
+  );
+  appendLog_(matched.username, 'adminLogin', '-', 'เข้าสู่ระบบสำเร็จ (' + matched.role + ')');
+  return {
+    ok: true,
+    data: { token: token, username: matched.username, role: matched.role },
+  };
 }
 
 function handleAdminLogout_(token) {
-  var user = verifyAdminToken_(token);
-  if (user) {
+  var session = verifyAdminSession_(token);
+  if (session) {
     CacheService.getScriptCache().remove('tok_' + token);
-    appendLog_(user, 'adminLogout', '-', 'ออกจากระบบ');
+    appendLog_(session.username, 'adminLogout', '-', 'ออกจากระบบ');
   }
   return { ok: true, data: null };
 }
 
 function handleAdminGetAll_(token) {
-  var user = verifyAdminToken_(token);
-  if (!user) {
+  var session = verifyAdminSession_(token);
+  if (!session) {
     return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
   }
 
@@ -638,14 +700,15 @@ function handleAdminGetAll_(token) {
   var logs = sheetToObjects_(logSheet, LOG_HEADERS).reverse();
   var config = getConfigFlags_();
 
-  return { ok: true, data: { students: students, logs: logs, config: config } };
+  return { ok: true, data: { students: students, logs: logs, config: config, role: session.role } };
 }
 
 function handleAdminUpdateStudent_(token, payload) {
-  var user = verifyAdminToken_(token);
-  if (!user) {
+  var session = verifyAdminSession_(token);
+  if (!session) {
     return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
   }
+  var user = session.username;
 
   var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
   var partial = payload.partial || {};
@@ -693,10 +756,9 @@ function handleAdminUpdateStudent_(token, payload) {
 }
 
 function handleAdminImportResults_(token, payload) {
-  var user = verifyAdminToken_(token);
-  if (!user) {
-    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
-  }
+  var guard = requireSuperAdmin_(token);
+  if (!guard.ok) return guard.error;
+  var user = guard.session.username;
 
   var rows = Array.isArray(payload.rows) ? payload.rows : [];
   var lock = LockService.getScriptLock();
@@ -752,10 +814,10 @@ function handleAdminImportResults_(token, payload) {
 }
 
 function handleAdminUpdateConfig_(token, payload) {
-  var user = verifyAdminToken_(token);
-  if (!user) {
-    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
-  }
+  var guard = requireSuperAdmin_(token);
+  if (!guard.ok) return guard.error;
+  var user = guard.session.username;
+
   var key = str_(payload.key);
   var value = payload.value ? 'true' : 'false';
   var allowed = ['IS_OPEN_STEP1', 'IS_OPEN_STEP2', 'IS_OPEN_STEP3', 'IS_OPEN_RESULT'];
@@ -778,11 +840,203 @@ function handleAdminUpdateConfig_(token, payload) {
   return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบคีย์การตั้งค่าในชีต Config' };
 }
 
+function handleAdminListAdmins_(token) {
+  var guard = requireSuperAdmin_(token);
+  if (!guard.ok) return guard.error;
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  var list = [];
+  for (var i = 1; i < rows.length; i++) {
+    var uname = String(rows[i][0] || '').trim();
+    if (!uname) continue;
+    var r = String(rows[i][3] || 'staff').trim().toLowerCase();
+    list.push({
+      Username: uname,
+      Role: r === 'superadmin' ? 'superadmin' : 'staff',
+    });
+  }
+  return { ok: true, data: list };
+}
+
+function handleAdminCreateStaff_(token, payload) {
+  var guard = requireSuperAdmin_(token);
+  if (!guard.ok) return guard.error;
+
+  var username = str_(payload.username).toLowerCase();
+  var password = String(payload.password || '');
+
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+    return {
+      ok: false,
+      error: 'VALIDATION_ERROR',
+      message: 'ชื่อผู้ใช้ต้องเป็นตัวอักษรภาษาอังกฤษพิมพ์เล็ก ตัวเลข หรือ . _ - ความยาว 3–32 ตัว',
+    };
+  }
+  if (password.length < 8) {
+    return {
+      ok: false,
+      error: 'VALIDATION_ERROR',
+      message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
+    };
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
+  }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === username) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'มีชื่อผู้ใช้นี้อยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น',
+        };
+      }
+    }
+
+    var salt = Utilities.getUuid().slice(0, 16);
+    var hash = sha256Hex_(salt + ':' + password);
+    sheet.appendRow([username, salt, hash, 'staff']);
+    appendLog_(guard.session.username, 'adminCreateStaff', '-', 'สร้างบัญชี Staff: ' + username);
+    SpreadsheetApp.flush();
+
+    return { ok: true, data: { Username: username, Role: 'staff' } };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleAdminResetStaffPassword_(token, payload) {
+  var guard = requireSuperAdmin_(token);
+  if (!guard.ok) return guard.error;
+
+  var username = str_(payload.username).toLowerCase();
+  var password = String(payload.password || '');
+  if (!username) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'ไม่พบชื่อผู้ใช้ที่ต้องการรีเซ็ต' };
+  }
+  if (password.length < 8) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร' };
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
+  }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === username) {
+        var existingRole = String(rows[i][3] || 'staff').trim().toLowerCase();
+        if (existingRole === 'superadmin') {
+          return {
+            ok: false,
+            error: 'FORBIDDEN',
+            message: 'กรุณาเปลี่ยนรหัสผ่านบัญชี Super Admin ผ่าน Script Properties เท่านั้น',
+          };
+        }
+        var salt = Utilities.getUuid().slice(0, 16);
+        var hash = sha256Hex_(salt + ':' + password);
+        sheet.getRange(i + 1, 2, 1, 2).setValues([[salt, hash]]);
+        CacheService.getScriptCache().remove('fail_' + username);
+        appendLog_(guard.session.username, 'adminResetStaffPassword', '-', 'รีเซ็ตรหัสผ่านบัญชี Staff: ' + username);
+        SpreadsheetApp.flush();
+        return { ok: true, data: { Username: username } };
+      }
+    }
+    return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบบัญชี Staff นี้ในระบบ' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleAdminDeleteStaff_(token, payload) {
+  var guard = requireSuperAdmin_(token);
+  if (!guard.ok) return guard.error;
+
+  var username = str_(payload.username).toLowerCase();
+  if (!username) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'ไม่พบชื่อผู้ใช้ที่ต้องการลบ' };
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
+  }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === username) {
+        var existingRole = String(rows[i][3] || 'staff').trim().toLowerCase();
+        if (existingRole === 'superadmin' || username === guard.session.username) {
+          return {
+            ok: false,
+            error: 'FORBIDDEN',
+            message: 'ไม่สามารถลบบัญชีผู้ดูแลระบบหลัก (Super Admin) ได้',
+          };
+        }
+        sheet.deleteRow(i + 1);
+        appendLog_(guard.session.username, 'adminDeleteStaff', '-', 'ลบบัญชี Staff: ' + username);
+        SpreadsheetApp.flush();
+        return { ok: true, data: { Username: username } };
+      }
+    }
+    return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบบัญชี Staff นี้ในระบบ' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /* ==================== HELPERS ==================== */
 
-function verifyAdminToken_(token) {
+function verifyAdminSession_(token) {
   if (!token) return null;
-  return CacheService.getScriptCache().get('tok_' + token);
+  var raw = CacheService.getScriptCache().get('tok_' + token);
+  if (!raw) return null;
+  try {
+    var parsed = JSON.parse(raw);
+    if (parsed && parsed.username) {
+      return {
+        username: String(parsed.username),
+        role: String(parsed.role || 'staff').toLowerCase() === 'superadmin' ? 'superadmin' : 'staff',
+      };
+    }
+  } catch (e) {
+    // ไม่อนุญาตเซสชันรูปแบบเก่าที่ไม่มีข้อมูล role เพื่อความปลอดภัย
+    return null;
+  }
+  return null;
+}
+
+function requireSuperAdmin_(token) {
+  var session = verifyAdminSession_(token);
+  if (!session) {
+    return {
+      ok: false,
+      error: { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' },
+    };
+  }
+  if (session.role !== 'superadmin') {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        error: 'FORBIDDEN',
+        message: 'บัญชีเจ้าหน้าที่ทั่วไป (Staff) ไม่มีสิทธิ์ใช้งานคำสั่งนี้',
+      },
+    };
+  }
+  return { ok: true, session: session };
 }
 
 function nextApplicationNo_(sheet) {

@@ -178,7 +178,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
     >
       <div className="animate-soft-enter bg-white border border-slate-200 rounded-2xl w-full max-w-6xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-3.5 bg-[#162D50] text-white shrink-0">
+        <div className="flex items-center justify-between gap-4 px-5 py-3.5 bg-[#4B236E] text-white shrink-0">
           <div className="min-w-0">
             <h2 id="review-modal-title" className="text-base sm:text-lg font-semibold truncate">
               ตรวจเอกสารและจัดการผู้สมัคร · {student.Prefix}
@@ -216,7 +216,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
                       onClick={() => setActiveDocKey(slot.key)}
                       className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-left border transition-colors ${
                         isActive
-                          ? 'bg-[#162D50] text-white border-[#162D50]'
+                          ? 'bg-[#4B236E] text-white border-[#4B236E]'
                           : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                       }`}
                     >
@@ -256,7 +256,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-3 max-w-xs">
-                    <div className="w-16 h-20 mx-auto rounded-lg border-2 border-dashed border-[#162D50]/30 bg-slate-50 flex flex-col items-center justify-center text-[#162D50]">
+                    <div className="w-16 h-20 mx-auto rounded-lg border-2 border-dashed border-[#4B236E]/30 bg-slate-50 flex flex-col items-center justify-center text-[#4B236E]">
                       <FileText className="w-8 h-8" />
                     </div>
                     <div>
@@ -302,7 +302,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
 
             {/* Section A: Typo Fix */}
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-[#162D50] pb-2 border-b border-slate-100">
+              <h3 className="text-sm font-semibold text-[#4B236E] pb-2 border-b border-slate-100">
                 1. แก้ไขข้อมูลพื้นฐาน (แก้คำผิด)
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -387,7 +387,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
 
             {/* Section B: Status S1 - S3 & Remarks */}
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-[#162D50] pb-2 border-b border-slate-100">
+              <h3 className="text-sm font-semibold text-[#4B236E] pb-2 border-b border-slate-100">
                 2. ตรวจสอบเอกสารทั้ง 3 ขั้นตอน (Status_S1–S3 & Remark_S1–S3)
               </h3>
               <div className="space-y-3">
@@ -453,7 +453,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
 
             {/* Section C: Admission Result & Room Assignment */}
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-[#162D50] pb-2 border-b border-slate-100">
+              <h3 className="text-sm font-semibold text-[#4B236E] pb-2 border-b border-slate-100">
                 3. ผลการคัดเลือกและจัดห้องเรียน
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -544,7 +544,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
               type="submit"
               form="admin-review-form"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium"
             >
               {saving ? (
                 <>

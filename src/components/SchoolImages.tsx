@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { GraduationCap } from 'lucide-react';
 
-import schoolEmblemImg from '../assets/images/school_emblem_kanu_1798105853276.jpg';
-import schoolCampusImg from '../assets/images/school_campus_banner_1798105854992.jpg';
+const BASE_URL = import.meta.env.BASE_URL || '/';
 
-export const SCHOOL_EMBLEM_SRC = schoolEmblemImg;
-export const SCHOOL_CAMPUS_SRC = schoolCampusImg;
+export const SCHOOL_EMBLEM_SRC = `${BASE_URL}assets/aistudio/cropped-logo-khanu512_8972c15f.png`;
+export const SCHOOL_CAMPUS_SRC = `${BASE_URL}assets/aistudio/BG1_626c8e36.PNG`;
 
 export const SchoolEmblem: React.FC<{ className?: string }> = ({ className = 'w-10 h-10' }) => {
   const [failed, setFailed] = useState(false);
@@ -13,7 +12,7 @@ export const SchoolEmblem: React.FC<{ className?: string }> = ({ className = 'w-
   if (failed) {
     return (
       <div
-        className={`${className} rounded-full bg-[#162D50] text-[#E5C97B] flex items-center justify-center shrink-0`}
+        className={`${className} rounded-full bg-[#4B236E] text-[#E9DAF5] flex items-center justify-center shrink-0`}
         aria-label="ตราโรงเรียนขาณุวิทยา"
       >
         <GraduationCap className="w-1/2 h-1/2" />
@@ -25,9 +24,8 @@ export const SchoolEmblem: React.FC<{ className?: string }> = ({ className = 'w-
     <img
       src={SCHOOL_EMBLEM_SRC}
       alt="ตราโรงเรียนขาณุวิทยา"
-      referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`${className} object-contain rounded-full bg-white shrink-0`}
+      className={`${className} object-contain bg-transparent shrink-0`}
     />
   );
 };
@@ -38,7 +36,7 @@ export const CampusBanner: React.FC<{ className?: string }> = ({ className = 'h-
   if (failed) {
     return (
       <div
-        className={`${className} w-full rounded-xl bg-gradient-to-br from-[#162D50] via-[#1E3B66] to-[#0F213D]`}
+        className={`${className} w-full rounded-xl bg-gradient-to-br from-[#4B236E] via-[#5E2F87] to-[#361752]`}
       />
     );
   }
@@ -46,8 +44,7 @@ export const CampusBanner: React.FC<{ className?: string }> = ({ className = 'h-
   return (
     <img
       src={SCHOOL_CAMPUS_SRC}
-      alt="บรรยากาศอาคารเรียนโรงเรียนขาณุวิทยา"
-      referrerPolicy="no-referrer"
+      alt="อาคารหอประชุมอาจาริยอินทนิล โรงเรียนขาณุวิทยา"
       onError={() => setFailed(true)}
       className={`${className} w-full object-cover object-center`}
     />

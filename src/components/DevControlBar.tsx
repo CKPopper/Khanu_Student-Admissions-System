@@ -32,9 +32,9 @@ export const DevControlBar: React.FC = () => {
     <div className="no-print fixed bottom-20 right-3 md:bottom-4 md:right-4 z-50 flex flex-col items-end gap-2">
       {open && (
         <div className="animate-soft-enter w-72 sm:w-80 bg-white border border-slate-300 rounded-xl shadow-xl overflow-hidden text-slate-900">
-          <div className="flex items-center justify-between px-4 py-2.5 bg-[#162D50] text-white">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-[#4B236E] text-white">
             <div className="flex items-center gap-2 min-w-0">
-              <SlidersHorizontal className="w-4 h-4 shrink-0 text-[#E5C97B]" />
+              <SlidersHorizontal className="w-4 h-4 shrink-0 text-[#E9DAF5]" />
               <span className="text-sm font-medium truncate">Dev Control (โหมดจำลอง)</span>
             </div>
             <button
@@ -57,7 +57,7 @@ export const DevControlBar: React.FC = () => {
                   onClick={() => setViewMode('student')}
                   className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     viewMode === 'student'
-                      ? 'bg-white text-[#162D50] shadow-sm'
+                      ? 'bg-white text-[#4B236E] shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -69,7 +69,7 @@ export const DevControlBar: React.FC = () => {
                   onClick={() => setViewMode('admin')}
                   className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                     viewMode === 'admin'
-                      ? 'bg-white text-[#162D50] shadow-sm'
+                      ? 'bg-white text-[#4B236E] shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -100,7 +100,7 @@ export const DevControlBar: React.FC = () => {
                       role="switch"
                       aria-checked={active}
                       onClick={() => toggleConfigFlag(key)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#162D50] ${
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] ${
                         active ? 'bg-emerald-600' : 'bg-slate-300'
                       }`}
                     >
@@ -121,7 +121,7 @@ export const DevControlBar: React.FC = () => {
               <button
                 type="button"
                 onClick={resetMockData}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-[#162D50] px-2 py-1 rounded hover:bg-slate-100 transition-colors"
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-[#4B236E] px-2 py-1 rounded hover:bg-slate-100 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>รีเซ็ตข้อมูล</span>
@@ -134,13 +134,13 @@ export const DevControlBar: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-[#162D50] text-white text-xs font-medium shadow-lg hover:bg-[#0F213D] active:scale-[0.98] transition-all border border-white/15 whitespace-nowrap"
+        className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-[#4B236E] text-white text-xs font-medium shadow-lg hover:bg-[#361752] active:scale-[0.98] transition-all border border-white/15 whitespace-nowrap"
         aria-expanded={open}
       >
-        <SlidersHorizontal className="w-3.5 h-3.5 text-[#E5C97B] shrink-0" />
+        <SlidersHorizontal className="w-3.5 h-3.5 text-[#E9DAF5] shrink-0" />
         <span>Dev Control</span>
         <span className="text-white/60">·</span>
-        <span className="text-[#E5C97B]">
+        <span className="text-[#E9DAF5]">
           {viewMode === 'student' ? 'นักเรียน' : 'แอดมิน'}
         </span>
       </button>

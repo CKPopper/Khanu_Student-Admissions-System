@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  AdminAccountRecord,
   AdminLogRecord,
+  AdminRole,
   ApiResult,
   CsvResultRow,
   StatusCheckResponse,
@@ -22,6 +24,19 @@ const ADMIN_TOKEN_KEY = 'kanu_mock_admin_token';
 const ADMIN_ATTEMPTS_KEY = 'kanu_mock_admin_failed_attempts';
 const ADMIN_USER_KEY = 'kanu_mock_admin_user';
 const MAX_LOGIN_ATTEMPTS = 5;
+
+interface MockAccount {
+  Username: string;
+  Role: AdminRole;
+  Password: string;
+}
+
+function createInitialMockAccounts(): MockAccount[] {
+  return [
+    { Username: 'admin', Role: 'superadmin', Password: '1234' },
+    { Username: 'staff01', Role: 'staff', Password: '1234' },
+  ];
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -318,6 +333,8 @@ interface MockStoreContextValue {
   adminLogs: AdminLogRecord[];
   adminToken: string | null;
   adminUser: string | null;
+  adminRole: AdminRole | null;
+  adminAccounts: AdminAccountRecord[];
   failedLoginAttempts: number;
   maxLoginAttempts: number;
   resetMockData: () => void;
@@ -328,7 +345,10 @@ interface MockStoreContextValue {
   submitStep2: (payload: SubmitStep2Payload) => Promise<ApiResult<StudentRecord>>;
   submitStep3: (payload: SubmitStep3Payload) => Promise<ApiResult<StudentRecord>>;
   // Admin actions
-  adminLogin: (username: string, password: string) => Promise<ApiResult<{ token: string; username: string }>>;
+  adminLogin: (
+    username: string,
+    password: string
+  ) => Promise<ApiResult<{ token: string; username: string; role: AdminRole }>>;
   adminLogout: () => Promise<ApiResult<null>>;
   adminGetAll: () => Promise<ApiResult<StudentRecord[]>>;
   adminUpdateStudent: (
@@ -336,6 +356,10 @@ interface MockStoreContextValue {
     partial: Partial<StudentRecord>
   ) => Promise<ApiResult<StudentRecord>>;
   adminImportResults: (rows: CsvResultRow[]) => Promise<ApiResult<{ updatedCount: number; skippedCount: number }>>;
+  adminListAdmins: () => Promise<ApiResult<AdminAccountRecord[]>>;
+  adminCreateStaff: (username: string, password: string) => Promise<ApiResult<AdminAccountRecord>>;
+  adminResetStaffPassword: (username: string, password: string) => Promise<ApiResult<{ Username: string }>>;
+  adminDeleteStaff: (username: string) => Promise<ApiResult<{ Username: string }>>;
 }
 
 const MockStoreContext = createContext<MockStoreContextValue | null>(null);
@@ -356,20 +380,16 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [adminLogs, setAdminLogs] = useState<AdminLogRecord[]>(() =>
     USE_MOCK_DATA ? createInitialAdminLogs() : []
   );
-  const [adminToken, setAdminToken] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  });
-  const [adminUser, setAdminUser] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_USER_KEY);
-    } catch {
-      return null;
-    }
-  });
+  // เก็บ Token และสิทธิ์ไว้ในหน่วยความจำ React เท่านั้น (ไม่บันทึกลง localStorage/sessionStorage)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminUser, setAdminUser] = useState<string | null>(null);
+  const [adminRole, setAdminRole] = useState<AdminRole | null>(null);
+  const [mockAccounts, setMockAccounts] = useState<MockAccount[]>(() =>
+    USE_MOCK_DATA ? createInitialMockAccounts() : []
+  );
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccountRecord[]>(() =>
+    USE_MOCK_DATA ? createInitialMockAccounts().map(({ Username, Role }) => ({ Username, Role })) : []
+  );
   const [failedLoginAttempts, setFailedLoginAttempts] = useState<number>(() => {
     try {
       const saved = sessionStorage.getItem(ADMIN_ATTEMPTS_KEY);
@@ -379,29 +399,15 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   });
 
+  // ล้างคีย์ Token เก่าที่อาจค้างอยู่ใน sessionStorage จากเวอร์ชันก่อน
   useEffect(() => {
     try {
-      if (adminToken) {
-        sessionStorage.setItem(ADMIN_TOKEN_KEY, adminToken);
-      } else {
-        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-      }
-    } catch {
-      // Ignore storage failures in restricted contexts
-    }
-  }, [adminToken]);
-
-  useEffect(() => {
-    try {
-      if (adminUser) {
-        sessionStorage.setItem(ADMIN_USER_KEY, adminUser);
-      } else {
-        sessionStorage.removeItem(ADMIN_USER_KEY);
-      }
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+      sessionStorage.removeItem(ADMIN_USER_KEY);
     } catch {
       // Ignore storage failures
     }
-  }, [adminUser]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -432,21 +438,29 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const toggleConfigFlag = useCallback(
     (key: keyof SystemConfigFlags) => {
-      const nextVal = !configFlags[key];
+      if (adminToken && adminRole !== 'superadmin') return;
+      const prevVal = configFlags[key];
+      const nextVal = !prevVal;
       setConfigFlags((prev) => ({ ...prev, [key]: nextVal }));
       if (!USE_MOCK_DATA && adminToken) {
         void gasPost<ApiResult<SystemConfigFlags>>(
           'adminUpdateConfig',
           { key, value: nextVal },
           adminToken
-        ).then((res) => {
-          if (res.ok && res.data) {
-            setConfigFlags(res.data);
-          }
-        });
+        )
+          .then((res) => {
+            if (res.ok && res.data) {
+              setConfigFlags(res.data);
+            } else {
+              setConfigFlags((prev) => ({ ...prev, [key]: prevVal }));
+            }
+          })
+          .catch(() => {
+            setConfigFlags((prev) => ({ ...prev, [key]: prevVal }));
+          });
       }
     },
-    [configFlags, adminToken]
+    [configFlags, adminToken, adminRole]
   );
 
   const jumpToStudentTabWithId = useCallback((tab: StudentTab, nationalId: string) => {
@@ -466,6 +480,9 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
     setFailedLoginAttempts(0);
     setPrefillNationalId('');
+    const initialAccounts = createInitialMockAccounts();
+    setMockAccounts(initialAccounts);
+    setAdminAccounts(initialAccounts.map(({ Username, Role }) => ({ Username, Role })));
   }, []);
 
   const getStudentById = useCallback(
@@ -869,23 +886,29 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     async (
       username: string,
       password: string
-    ): Promise<ApiResult<{ token: string; username: string }>> => {
+    ): Promise<ApiResult<{ token: string; username: string; role: AdminRole }>> => {
       if (!USE_MOCK_DATA) {
         try {
-          const res = await gasPost<ApiResult<{ token: string; username: string }>>('adminLogin', {
-            username,
-            password,
-          });
+          const res = await gasPost<ApiResult<{ token: string; username: string; role?: AdminRole }>>(
+            'adminLogin',
+            { username, password }
+          );
           if (res.ok && res.data) {
+            const resolvedRole: AdminRole = res.data.role === 'superadmin' ? 'superadmin' : 'staff';
             setAdminToken(res.data.token);
             setAdminUser(res.data.username);
+            setAdminRole(resolvedRole);
             setFailedLoginAttempts(0);
+            return {
+              ok: true,
+              data: { token: res.data.token, username: res.data.username, role: resolvedRole },
+            };
           } else if (res.error === 'INVALID_CREDENTIALS') {
             setFailedLoginAttempts((n) => Math.min(MAX_LOGIN_ATTEMPTS, n + 1));
           } else if (res.error === 'RATE_LIMITED') {
             setFailedLoginAttempts(MAX_LOGIN_ATTEMPTS);
           }
-          return res;
+          return { ok: false, error: res.error, message: res.message };
         } catch (err) {
           return {
             ok: false,
@@ -899,26 +922,32 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return {
           ok: false,
           error: 'RATE_LIMITED',
-          message: 'กรอกรหัสผ่านผิดเกิน 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว (RATE_LIMITED)',
+          message: 'กรอกรหัสผ่านผิดเกิน 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว',
         };
       }
 
-      if (username.trim() === 'admin' && password === '1234') {
+      const normalizedUser = username.trim().toLowerCase();
+      const matched = mockAccounts.find(
+        (acc) => acc.Username.toLowerCase() === normalizedUser && acc.Password === password
+      );
+
+      if (matched) {
         const token = `mock-jwt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
         setAdminToken(token);
-        setAdminUser('admin');
+        setAdminUser(matched.Username);
+        setAdminRole(matched.Role);
         setFailedLoginAttempts(0);
         setAdminLogs((prev) => [
           {
             Timestamp: nowTimestampString(),
-            AdminUser: 'admin',
+            AdminUser: matched.Username,
             Action: 'adminLogin',
             TargetNationalID: '-',
-            ChangedFieldsSummary: 'เข้าสู่ระบบจัดการรับสมัครสำเร็จ',
+            ChangedFieldsSummary: `เข้าสู่ระบบสำเร็จ (${matched.Role})`,
           },
           ...prev,
         ]);
-        return { ok: true, data: { token, username: 'admin' } };
+        return { ok: true, data: { token, username: matched.Username, role: matched.Role } };
       }
 
       const nextCount = failedLoginAttempts + 1;
@@ -927,7 +956,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return {
           ok: false,
           error: 'RATE_LIMITED',
-          message: 'กรอกรหัสผ่านผิดครบ 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว (RATE_LIMITED)',
+          message: 'กรอกรหัสผ่านผิดครบ 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว',
         };
       }
       return {
@@ -936,7 +965,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         message: `ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (เหลือโอกาส ${MAX_LOGIN_ATTEMPTS - nextCount} ครั้ง)`,
       };
     },
-    [failedLoginAttempts]
+    [failedLoginAttempts, mockAccounts]
   );
 
   // Action: adminLogout
@@ -949,8 +978,10 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       setAdminToken(null);
       setAdminUser(null);
+      setAdminRole(null);
       setStudents([]);
       setAdminLogs([]);
+      setAdminAccounts([]);
       return { ok: true, data: null };
     }
     await sleep(150);
@@ -968,6 +999,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     setAdminToken(null);
     setAdminUser(null);
+    setAdminRole(null);
     return { ok: true, data: null };
   }, [adminUser, adminToken]);
 
@@ -987,17 +1019,22 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             students: StudentRecord[];
             logs: AdminLogRecord[];
             config: SystemConfigFlags;
+            role?: AdminRole;
           }>
         >('adminGetAll', {}, adminToken);
         if (res.ok && res.data) {
           setStudents(res.data.students);
           setAdminLogs(res.data.logs);
           if (res.data.config) setConfigFlags(res.data.config);
+          if (res.data.role) {
+            setAdminRole(res.data.role === 'superadmin' ? 'superadmin' : 'staff');
+          }
           return { ok: true, data: res.data.students };
         }
         if (res.error === 'UNAUTHORIZED') {
           setAdminToken(null);
           setAdminUser(null);
+          setAdminRole(null);
         }
         return { ok: false, error: res.error, message: res.message };
       } catch (err) {
@@ -1197,6 +1234,234 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [adminToken, adminUser]
   );
 
+  // Action: adminListAdmins (Super Admin only)
+  const adminListAdmins = useCallback(async (): Promise<ApiResult<AdminAccountRecord[]>> => {
+    if (!adminToken) {
+      return { ok: false, error: 'UNAUTHORIZED', message: 'กรุณาเข้าสู่ระบบใหม่' };
+    }
+    if (adminRole !== 'superadmin') {
+      return { ok: false, error: 'FORBIDDEN', message: 'สงวนสิทธิ์เฉพาะผู้ดูแลระบบหลักเท่านั้น' };
+    }
+    if (!USE_MOCK_DATA) {
+      try {
+        const res = await gasPost<ApiResult<AdminAccountRecord[]>>(
+          'adminListAdmins',
+          {},
+          adminToken
+        );
+        if (res.ok && res.data) setAdminAccounts(res.data);
+        return res;
+      } catch (err) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: err instanceof Error ? err.message : 'โหลดรายชื่อบัญชีเจ้าหน้าที่ไม่สำเร็จ',
+        };
+      }
+    }
+    await sleep(180);
+    const list = mockAccounts.map(({ Username, Role }) => ({ Username, Role }));
+    setAdminAccounts(list);
+    return { ok: true, data: list };
+  }, [adminToken, adminRole, mockAccounts]);
+
+  // Action: adminCreateStaff (Super Admin only)
+  const adminCreateStaff = useCallback(
+    async (username: string, password: string): Promise<ApiResult<AdminAccountRecord>> => {
+      if (!adminToken) {
+        return { ok: false, error: 'UNAUTHORIZED', message: 'กรุณาเข้าสู่ระบบใหม่' };
+      }
+      if (adminRole !== 'superadmin') {
+        return { ok: false, error: 'FORBIDDEN', message: 'สงวนสิทธิ์เฉพาะผู้ดูแลระบบหลักเท่านั้น' };
+      }
+      const cleanUser = username.trim().toLowerCase();
+      if (!/^[a-z0-9._-]{3,32}$/.test(cleanUser)) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'ชื่อผู้ใช้ต้องเป็นตัวอักษรภาษาอังกฤษพิมพ์เล็ก ตัวเลข หรือ . _ - ความยาว 3–32 ตัว',
+        };
+      }
+      if (password.length < 8) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
+        };
+      }
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<AdminAccountRecord>>(
+            'adminCreateStaff',
+            { username: cleanUser, password },
+            adminToken
+          );
+          if (res.ok && res.data) {
+            setAdminAccounts((prev) => [...prev, res.data!]);
+            void gasPost<
+              ApiResult<{
+                students: StudentRecord[];
+                logs: AdminLogRecord[];
+                config: SystemConfigFlags;
+              }>
+            >('adminGetAll', {}, adminToken).then((all) => {
+              if (all.ok && all.data) setAdminLogs(all.data.logs);
+            });
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'สร้างบัญชี Staff ไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(240);
+      if (mockAccounts.some((a) => a.Username.toLowerCase() === cleanUser)) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'มีชื่อผู้ใช้นี้อยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น',
+        };
+      }
+      const newAcc: MockAccount = { Username: cleanUser, Role: 'staff', Password: password };
+      setMockAccounts((prev) => [...prev, newAcc]);
+      setAdminAccounts((prev) => [...prev, { Username: cleanUser, Role: 'staff' }]);
+      setAdminLogs((prev) => [
+        {
+          Timestamp: nowTimestampString(),
+          AdminUser: adminUser || 'admin',
+          Action: 'adminCreateStaff',
+          TargetNationalID: '-',
+          ChangedFieldsSummary: `สร้างบัญชี Staff: ${cleanUser}`,
+        },
+        ...prev,
+      ]);
+      return { ok: true, data: { Username: cleanUser, Role: 'staff' } };
+    },
+    [adminToken, adminRole, adminUser, mockAccounts]
+  );
+
+  // Action: adminResetStaffPassword (Super Admin only)
+  const adminResetStaffPassword = useCallback(
+    async (username: string, password: string): Promise<ApiResult<{ Username: string }>> => {
+      if (!adminToken) {
+        return { ok: false, error: 'UNAUTHORIZED', message: 'กรุณาเข้าสู่ระบบใหม่' };
+      }
+      if (adminRole !== 'superadmin') {
+        return { ok: false, error: 'FORBIDDEN', message: 'สงวนสิทธิ์เฉพาะผู้ดูแลระบบหลักเท่านั้น' };
+      }
+      const cleanUser = username.trim().toLowerCase();
+      if (password.length < 8) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
+        };
+      }
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<{ Username: string }>>(
+            'adminResetStaffPassword',
+            { username: cleanUser, password },
+            adminToken
+          );
+          if (res.ok) {
+            void gasPost<
+              ApiResult<{
+                students: StudentRecord[];
+                logs: AdminLogRecord[];
+                config: SystemConfigFlags;
+              }>
+            >('adminGetAll', {}, adminToken).then((all) => {
+              if (all.ok && all.data) setAdminLogs(all.data.logs);
+            });
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'รีเซ็ตรหัสผ่านไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(220);
+      setMockAccounts((prev) =>
+        prev.map((a) => (a.Username.toLowerCase() === cleanUser ? { ...a, Password: password } : a))
+      );
+      setAdminLogs((prev) => [
+        {
+          Timestamp: nowTimestampString(),
+          AdminUser: adminUser || 'admin',
+          Action: 'adminResetStaffPassword',
+          TargetNationalID: '-',
+          ChangedFieldsSummary: `รีเซ็ตรหัสผ่านบัญชี Staff: ${cleanUser}`,
+        },
+        ...prev,
+      ]);
+      return { ok: true, data: { Username: cleanUser } };
+    },
+    [adminToken, adminRole, adminUser]
+  );
+
+  // Action: adminDeleteStaff (Super Admin only)
+  const adminDeleteStaff = useCallback(
+    async (username: string): Promise<ApiResult<{ Username: string }>> => {
+      if (!adminToken) {
+        return { ok: false, error: 'UNAUTHORIZED', message: 'กรุณาเข้าสู่ระบบใหม่' };
+      }
+      if (adminRole !== 'superadmin') {
+        return { ok: false, error: 'FORBIDDEN', message: 'สงวนสิทธิ์เฉพาะผู้ดูแลระบบหลักเท่านั้น' };
+      }
+      const cleanUser = username.trim().toLowerCase();
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<{ Username: string }>>(
+            'adminDeleteStaff',
+            { username: cleanUser },
+            adminToken
+          );
+          if (res.ok) {
+            setAdminAccounts((prev) => prev.filter((a) => a.Username.toLowerCase() !== cleanUser));
+            void gasPost<
+              ApiResult<{
+                students: StudentRecord[];
+                logs: AdminLogRecord[];
+                config: SystemConfigFlags;
+              }>
+            >('adminGetAll', {}, adminToken).then((all) => {
+              if (all.ok && all.data) setAdminLogs(all.data.logs);
+            });
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'ลบบัญชี Staff ไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(200);
+      setMockAccounts((prev) => prev.filter((a) => a.Username.toLowerCase() !== cleanUser));
+      setAdminAccounts((prev) => prev.filter((a) => a.Username.toLowerCase() !== cleanUser));
+      setAdminLogs((prev) => [
+        {
+          Timestamp: nowTimestampString(),
+          AdminUser: adminUser || 'admin',
+          Action: 'adminDeleteStaff',
+          TargetNationalID: '-',
+          ChangedFieldsSummary: `ลบบัญชี Staff: ${cleanUser}`,
+        },
+        ...prev,
+      ]);
+      return { ok: true, data: { Username: cleanUser } };
+    },
+    [adminToken, adminRole, adminUser]
+  );
+
   return (
     <MockStoreContext.Provider
       value={{
@@ -1213,6 +1478,8 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         adminLogs,
         adminToken,
         adminUser,
+        adminRole,
+        adminAccounts,
         failedLoginAttempts,
         maxLoginAttempts: MAX_LOGIN_ATTEMPTS,
         resetMockData,
@@ -1226,6 +1493,10 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         adminGetAll,
         adminUpdateStudent,
         adminImportResults,
+        adminListAdmins,
+        adminCreateStaff,
+        adminResetStaffPassword,
+        adminDeleteStaff,
       }}
     >
       {children}

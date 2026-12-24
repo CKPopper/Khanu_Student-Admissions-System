@@ -301,13 +301,13 @@ export const Step3FormTab: React.FC = () => {
             value={lookupId}
             onChange={(e) => setLookupId(sanitizeDigits(e.target.value, 13))}
             placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
-            className="flex-1 h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+            className="flex-1 h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
           />
           <button
             type="button"
             disabled={verifying}
             onClick={() => verifyEligibility(lookupId)}
-            className="h-11 px-6 rounded-lg bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            className="h-11 px-6 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
           >
             {verifying ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -351,7 +351,7 @@ export const Step3FormTab: React.FC = () => {
           <button
             type="button"
             onClick={() => jumpToStudentTabWithId('status', savedRecord.NationalID)}
-            className="px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
+            className="px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
           >
             กลับหน้าตรวจสอบสถานะ
           </button>
@@ -437,7 +437,7 @@ export const Step3FormTab: React.FC = () => {
             <button
               type="submit"
               disabled={submitting || busySlot !== null}
-              className="h-12 px-8 rounded-xl bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+              className="h-12 px-8 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
             >
               {submitting ? (
                 <>
@@ -488,7 +488,7 @@ const Step3FileSlot: React.FC<Step3FileSlotProps> = ({
       </div>
 
       {busy ? (
-        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#162D50]">
+        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#4B236E]">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>กำลังบีบอัดด้วย Canvas...</span>
         </div>
@@ -522,7 +522,7 @@ const Step3FileSlot: React.FC<Step3FileSlotProps> = ({
           </div>
         </div>
       ) : (
-        <label className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#162D50] hover:text-[#162D50] cursor-pointer transition-colors">
+        <label className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#4B236E] hover:text-[#4B236E] cursor-pointer transition-colors">
           <Upload className="w-3.5 h-3.5" />
           <span>{existingUrl ? 'อัปโหลดไฟล์ใหม่แทนที่' : 'เลือกไฟล์อัปโหลด'}</span>
           <input

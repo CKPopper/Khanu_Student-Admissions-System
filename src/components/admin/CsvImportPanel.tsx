@@ -87,8 +87,8 @@ export const CsvImportPanel: React.FC = () => {
           </button>
         </div>
 
-        <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-8 bg-slate-50 hover:bg-slate-100/70 hover:border-[#162D50]/50 cursor-pointer transition-colors text-center">
-          <FileSpreadsheet className="w-8 h-8 text-[#162D50] mb-2" />
+        <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-8 bg-slate-50 hover:bg-slate-100/70 hover:border-[#4B236E]/50 cursor-pointer transition-colors text-center">
+          <FileSpreadsheet className="w-8 h-8 text-[#4B236E] mb-2" />
           <p className="text-sm font-medium text-slate-800">
             {fileName ? `ไฟล์ที่เลือก: ${fileName}` : 'คลิกเพื่อเลือกไฟล์ CSV (.csv)'}
           </p>
@@ -152,7 +152,7 @@ export const CsvImportPanel: React.FC = () => {
                 type="button"
                 disabled={validCount === 0 || importing}
                 onClick={() => void handleConfirmImport()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-xs sm:text-sm font-medium"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-xs sm:text-sm font-medium"
               >
                 {importing ? (
                   <>

@@ -244,7 +244,7 @@ export const Step1FormTab: React.FC = () => {
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] text-white text-xs sm:text-sm font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium transition-colors"
             >
               <Printer className="w-4 h-4" />
               <span>พิมพ์ใบยืนยันการสมัคร</span>
@@ -269,11 +269,11 @@ export const Step1FormTab: React.FC = () => {
 
         {/* Printable Slip Body */}
         <article className="print-slip bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 max-w-3xl mx-auto">
-          <div className="flex items-center justify-between gap-4 pb-5 border-b-2 border-[#162D50]">
+          <div className="flex items-center justify-between gap-4 pb-5 border-b-2 border-[#4B236E]">
             <div className="flex items-center gap-3.5">
-              <SchoolEmblem className="w-14 h-14 border border-slate-200" />
+              <SchoolEmblem className="w-16 h-16" />
               <div>
-                <h2 className="text-lg sm:text-xl font-bold text-[#162D50]">
+                <h2 className="text-lg sm:text-xl font-bold text-[#4B236E]">
                   ใบยืนยันการสมัครเรียนออนไลน์
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600">
@@ -284,7 +284,7 @@ export const Step1FormTab: React.FC = () => {
             </div>
             <div className="text-right shrink-0">
               <p className="text-[11px] text-slate-500">เลขที่ใบสมัคร</p>
-              <p className="text-base sm:text-lg font-mono font-semibold text-[#162D50] tabular-nums">
+              <p className="text-base sm:text-lg font-mono font-semibold text-[#4B236E] tabular-nums">
                 {submittedRecord.ApplicationNo}
               </p>
             </div>
@@ -441,7 +441,7 @@ export const Step1FormTab: React.FC = () => {
                   }
                 }}
                 placeholder="13 หลัก"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -452,7 +452,7 @@ export const Step1FormTab: React.FC = () => {
               <select
                 value={prefix}
                 onChange={(e) => setPrefix(e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               >
                 {PREFIX_OPTIONS.map((p) => (
                   <option key={p} value={p}>
@@ -469,7 +469,7 @@ export const Step1FormTab: React.FC = () => {
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               >
                 <option value="ชาย">ชาย</option>
                 <option value="หญิง">หญิง</option>
@@ -487,7 +487,7 @@ export const Step1FormTab: React.FC = () => {
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="ชื่อจริงภาษาไทย"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -501,7 +501,7 @@ export const Step1FormTab: React.FC = () => {
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="นามสกุลภาษาไทย"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -514,7 +514,7 @@ export const Step1FormTab: React.FC = () => {
                 required
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -528,7 +528,7 @@ export const Step1FormTab: React.FC = () => {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="08X-XXX-XXXX"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -542,7 +542,7 @@ export const Step1FormTab: React.FC = () => {
                 value={prevSchool}
                 onChange={(e) => setPrevSchool(e.target.value)}
                 placeholder="ระบุชื่อโรงเรียนเดิม"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
@@ -559,7 +559,7 @@ export const Step1FormTab: React.FC = () => {
                 value={gpax}
                 onChange={(e) => setGpax(e.target.value)}
                 placeholder="เช่น 3.50"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
           </div>
@@ -584,7 +584,7 @@ export const Step1FormTab: React.FC = () => {
                     onClick={() => handleLevelChange(lv)}
                     className={`rounded-md text-sm font-medium transition-colors ${
                       level === lv
-                        ? 'bg-white text-[#162D50] shadow-sm'
+                        ? 'bg-white text-[#4B236E] shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -601,7 +601,7 @@ export const Step1FormTab: React.FC = () => {
               <select
                 value={applyType}
                 onChange={(e) => setApplyType(e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               >
                 {applyOptions.map((opt) => (
                   <option key={opt} value={opt}>
@@ -618,7 +618,7 @@ export const Step1FormTab: React.FC = () => {
               <select
                 value={trackChoice}
                 onChange={(e) => setTrackChoice(e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               >
                 {trackOptions.map((opt) => (
                   <option key={opt} value={opt}>
@@ -640,7 +640,7 @@ export const Step1FormTab: React.FC = () => {
                     onClick={() => setDocType(dt)}
                     className={`rounded-md text-sm font-medium transition-colors ${
                       docType === dt
-                        ? 'bg-white text-[#162D50] shadow-sm'
+                        ? 'bg-white text-[#4B236E] shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -702,7 +702,7 @@ export const Step1FormTab: React.FC = () => {
               type="checkbox"
               checked={consentPDPA}
               onChange={(e) => setConsentPDPA(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-slate-300 text-[#162D50] focus:ring-[#162D50]"
+              className="mt-1 h-4 w-4 rounded border-slate-300 text-[#4B236E] focus:ring-[#4B236E]"
             />
             <div className="text-sm text-slate-700 leading-relaxed">
               <label htmlFor="pdpa-consent-s1" className="cursor-pointer">
@@ -711,7 +711,7 @@ export const Step1FormTab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPdpaModalOpen(true)}
-                className="text-[#162D50] font-medium underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
+                className="text-[#4B236E] font-medium underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
               >
                 อ่านรายละเอียด PDPA
               </button>
@@ -727,7 +727,7 @@ export const Step1FormTab: React.FC = () => {
             <button
               type="submit"
               disabled={submitting || compressingField !== null}
-              className="h-12 px-7 rounded-xl bg-[#162D50] hover:bg-[#0F213D] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="h-12 px-7 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
               {submitting ? (
                 <>
@@ -752,7 +752,7 @@ export const Step1FormTab: React.FC = () => {
         >
           <div className="animate-soft-enter bg-white border border-slate-200 rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-              <h3 id="pdpa-modal-title" className="text-base font-semibold text-[#162D50]">
+              <h3 id="pdpa-modal-title" className="text-base font-semibold text-[#4B236E]">
                 คำชี้แจงนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)
               </h3>
               <button
@@ -789,7 +789,7 @@ export const Step1FormTab: React.FC = () => {
                   setConsentPDPA(true);
                   setPdpaModalOpen(false);
                 }}
-                className="px-4 py-2 rounded-lg bg-[#162D50] hover:bg-[#0F213D] text-white text-sm font-medium"
+                className="px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-sm font-medium"
               >
                 รับทราบและยินยอม
               </button>
@@ -828,7 +828,7 @@ const FileUploadBox: React.FC<FileUploadBoxProps> = ({
       </div>
 
       {busy ? (
-        <div className="mt-4 py-4 flex items-center justify-center gap-2 text-xs text-[#162D50]">
+        <div className="mt-4 py-4 flex items-center justify-center gap-2 text-xs text-[#4B236E]">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>กำลังบีบอัดรูปด้วย Canvas...</span>
         </div>
@@ -862,7 +862,7 @@ const FileUploadBox: React.FC<FileUploadBoxProps> = ({
           </div>
         </div>
       ) : (
-        <label className="mt-4 inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#162D50] hover:text-[#162D50] cursor-pointer transition-colors">
+        <label className="mt-4 inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#4B236E] hover:text-[#4B236E] cursor-pointer transition-colors">
           <Upload className="w-3.5 h-3.5" />
           <span>เลือกไฟล์</span>
           <input

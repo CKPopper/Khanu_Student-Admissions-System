@@ -10,7 +10,7 @@ export const AdminLogsPanel: React.FC = () => {
     <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden animate-soft-enter">
       <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <History className="w-4 h-4 text-[#162D50]" />
+          <History className="w-4 h-4 text-[#4B236E]" />
           <h2 className="text-base font-semibold text-slate-900">
             ประวัติการแก้ไขข้อมูล (Admin_Logs)
           </h2>
@@ -45,7 +45,7 @@ export const AdminLogsPanel: React.FC = () => {
                   <td className="py-3 px-4 whitespace-nowrap font-mono text-xs font-medium text-slate-900">
                     {log.AdminUser}
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-[#162D50]">
+                  <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-[#4B236E]">
                     {log.Action}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-slate-700 tabular-nums">

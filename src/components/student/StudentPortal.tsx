@@ -38,10 +38,10 @@ export const StudentPortal: React.FC = () => {
           <button
             type="button"
             onClick={() => setStudentTab('status')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#162D50] rounded-lg"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] rounded-lg"
           >
-            <SchoolEmblem className="w-8 h-8 sm:w-9 sm:h-9 border border-slate-200" />
-            <span className="text-base sm:text-lg font-semibold tracking-tight text-[#162D50] whitespace-nowrap">
+            <SchoolEmblem className="w-9 h-9 sm:w-11 sm:h-11" />
+            <span className="text-base sm:text-lg font-semibold tracking-tight text-[#4B236E] whitespace-nowrap">
               {SCHOOL_INFO.name}
             </span>
           </button>
@@ -60,13 +60,13 @@ export const StudentPortal: React.FC = () => {
                   onClick={() => setStudentTab(tab.id)}
                   className={`relative px-3 py-2 text-sm font-medium whitespace-nowrap shrink-0 rounded-md transition-colors ${
                     active
-                      ? 'text-[#162D50] bg-slate-100/90'
-                      : 'text-slate-600 hover:text-[#162D50] hover:bg-slate-50'
+                      ? 'text-[#4B236E] bg-slate-100/90'
+                      : 'text-slate-600 hover:text-[#4B236E] hover:bg-slate-50'
                   }`}
                 >
                   {tab.desktopLabel}
                   {active && (
-                    <span className="absolute bottom-0 left-3 right-3 h-0.5 bg-[#B88E28] rounded-full" />
+                    <span className="absolute bottom-0 left-3 right-3 h-0.5 bg-[#7C4BA6] rounded-full" />
                   )}
                 </button>
               );
@@ -78,7 +78,7 @@ export const StudentPortal: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('admin')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-medium text-[#162D50] border border-slate-200 bg-white hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-medium text-[#4B236E] border border-slate-200 bg-white hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               <Shield className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>สำหรับเจ้าหน้าที่</span>
@@ -122,7 +122,7 @@ export const StudentPortal: React.FC = () => {
                 type="button"
                 onClick={() => setStudentTab(tab.id)}
                 className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
-                  active ? 'text-[#162D50]' : 'text-slate-500 hover:text-slate-800'
+                  active ? 'text-[#4B236E]' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <Icon className={`w-5 h-5 ${active ? 'stroke-[2.25]' : 'stroke-[1.75]'}`} />

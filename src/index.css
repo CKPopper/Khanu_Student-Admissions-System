@@ -3,10 +3,10 @@
 @theme {
   --font-sans: "Kanit", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-school-navy: #162D50;
-  --color-school-navy-dark: #0F213D;
-  --color-school-gold: #B88E28;
-  --color-school-gold-light: #F7F1E1;
+  --color-school-purple: #4B236E;
+  --color-school-purple-dark: #361752;
+  --color-school-accent: #7C4BA6;
+  --color-school-purple-light: #F5F0FA;
 }
 
 @layer base {
