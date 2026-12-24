@@ -24,6 +24,7 @@ export const StaffManagementPanel: React.FC<StaffManagementPanelProps> = ({ onTo
     adminCreateStaff,
     adminResetStaffPassword,
     adminDeleteStaff,
+    adminChangeOwnPassword,
   } = useMockStore();
 
   const [loadingList, setLoadingList] = useState(false);
@@ -41,6 +42,14 @@ export const StaffManagementPanel: React.FC<StaffManagementPanelProps> = ({ onTo
 
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [ownCurrentPw, setOwnCurrentPw] = useState('');
+  const [ownNewPw, setOwnNewPw] = useState('');
+  const [ownConfirmPw, setOwnConfirmPw] = useState('');
+  const [showOwnPw, setShowOwnPw] = useState(false);
+  const [changingOwnPw, setChangingOwnPw] = useState(false);
+  const [ownPwError, setOwnPwError] = useState<string | null>(null);
+  const [ownPwSuccess, setOwnPwSuccess] = useState<string | null>(null);
 
   const loadList = async () => {
     setLoadingList(true);
@@ -117,6 +126,41 @@ export const StaffManagementPanel: React.FC<StaffManagementPanelProps> = ({ onTo
     }
     setDeleteTarget(null);
     onToast(`ลบบัญชี Staff "${username}" เรียบร้อยแล้ว`);
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOwnPwError(null);
+    setOwnPwSuccess(null);
+
+    if (ownNewPw.length < 8) {
+      setOwnPwError('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+      return;
+    }
+    if (ownNewPw !== ownConfirmPw) {
+      setOwnPwError('รหัสผ่านใหม่และยืนยันรหัสผ่านไม่ตรงกัน');
+      return;
+    }
+    if (ownNewPw === ownCurrentPw) {
+      setOwnPwError('รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านปัจจุบัน');
+      return;
+    }
+
+    setChangingOwnPw(true);
+    const res = await adminChangeOwnPassword(ownCurrentPw, ownNewPw);
+    setChangingOwnPw(false);
+
+    if (!res.ok) {
+      setOwnPwError(res.message || 'เปลี่ยนรหัสผ่านไม่สำเร็จ');
+      return;
+    }
+
+    setOwnCurrentPw('');
+    setOwnNewPw('');
+    setOwnConfirmPw('');
+    setShowOwnPw(false);
+    setOwnPwSuccess('เปลี่ยนรหัสผ่านผู้ดูแลระบบหลักเรียบร้อยแล้ว รหัสเดิมจะไม่สามารถใช้งานได้ทันที');
+    onToast('เปลี่ยนรหัสผ่านบัญชี Super Admin สำเร็จ');
   };
 
   return (
@@ -284,7 +328,7 @@ export const StaffManagementPanel: React.FC<StaffManagementPanelProps> = ({ onTo
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         {isSuper ? (
                           <span className="text-xs text-slate-400">
-                            เปลี่ยนรหัสผ่าน Script Properties
+                            เปลี่ยนรหัสได้ที่กล่องด้านล่าง
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-2">
@@ -385,6 +429,108 @@ export const StaffManagementPanel: React.FC<StaffManagementPanelProps> = ({ onTo
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Change Super Admin Own Password */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div>
+          <h3 className="text-sm sm:text-base font-semibold text-[#4B236E]">
+            เปลี่ยนรหัสผ่านบัญชีของฉัน ({adminUser || 'admin'})
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            เปลี่ยนรหัสผ่านผู้ดูแลระบบหลักได้ทันทีจากหน้านี้ โดยระบบจะเข้ารหัสใหม่แบบ Salt + SHA-256 และล้างแถวซ้ำในชีต Admins อัตโนมัติ
+          </p>
+        </div>
+
+        {ownPwError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs sm:text-sm text-rose-900 flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{ownPwError}</span>
+          </div>
+        )}
+
+        {ownPwSuccess && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs sm:text-sm text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{ownPwSuccess}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleChangeOwnPassword} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div>
+            <label htmlFor="own-current-pw" className="block text-xs font-medium text-slate-700 mb-1.5">
+              รหัสผ่านปัจจุบัน
+            </label>
+            <input
+              id="own-current-pw"
+              type={showOwnPw ? 'text' : 'password'}
+              required
+              autoComplete="current-password"
+              value={ownCurrentPw}
+              onChange={(e) => setOwnCurrentPw(e.target.value)}
+              placeholder="กรอกรหัสผ่านปัจจุบัน"
+              className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="own-new-pw" className="block text-xs font-medium text-slate-700 mb-1.5">
+              รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)
+            </label>
+            <div className="relative">
+              <input
+                id="own-new-pw"
+                type={showOwnPw ? 'text' : 'password'}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={ownNewPw}
+                onChange={(e) => setOwnNewPw(e.target.value)}
+                placeholder="ตั้งรหัสผ่านใหม่"
+                className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowOwnPw((v) => !v)}
+                aria-label={showOwnPw ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-[#4B236E]"
+              >
+                {showOwnPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="own-confirm-pw" className="block text-xs font-medium text-slate-700 mb-1.5">
+              ยืนยันรหัสผ่านใหม่
+            </label>
+            <input
+              id="own-confirm-pw"
+              type={showOwnPw ? 'text' : 'password'}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={ownConfirmPw}
+              onChange={(e) => setOwnConfirmPw(e.target.value)}
+              placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+              className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+            />
+          </div>
+
+          <div className="md:col-span-3 flex justify-end">
+            <button
+              type="submit"
+              disabled={changingOwnPw}
+              className="inline-flex items-center gap-2 px-5 h-11 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium transition-colors"
+            >
+              {changingOwnPw ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+              <span>{changingOwnPw ? 'กำลังบันทึก...' : 'เปลี่ยนรหัสผ่าน'}</span>
+            </button>
+          </div>
+        </form>
       </div>
     </section>
   );

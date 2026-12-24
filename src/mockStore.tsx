@@ -360,6 +360,10 @@ interface MockStoreContextValue {
   adminCreateStaff: (username: string, password: string) => Promise<ApiResult<AdminAccountRecord>>;
   adminResetStaffPassword: (username: string, password: string) => Promise<ApiResult<{ Username: string }>>;
   adminDeleteStaff: (username: string) => Promise<ApiResult<{ Username: string }>>;
+  adminChangeOwnPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<ApiResult<{ Username: string }>>;
 }
 
 const MockStoreContext = createContext<MockStoreContextValue | null>(null);
@@ -1462,6 +1466,89 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [adminToken, adminRole, adminUser]
   );
 
+  // Action: adminChangeOwnPassword
+  const adminChangeOwnPassword = useCallback(
+    async (
+      currentPassword: string,
+      newPassword: string
+    ): Promise<ApiResult<{ Username: string }>> => {
+      if (!adminToken || !adminUser) {
+        return { ok: false, error: 'UNAUTHORIZED', message: 'กรุณาเข้าสู่ระบบใหม่' };
+      }
+      if (newPassword.length < 8) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
+        };
+      }
+      if (newPassword === currentPassword) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม',
+        };
+      }
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<{ Username: string }>>(
+            'adminChangeOwnPassword',
+            { currentPassword, newPassword },
+            adminToken
+          );
+          if (res.ok) {
+            void gasPost<
+              ApiResult<{
+                students: StudentRecord[];
+                logs: AdminLogRecord[];
+                config: SystemConfigFlags;
+              }>
+            >('adminGetAll', {}, adminToken).then((all) => {
+              if (all.ok && all.data) setAdminLogs(all.data.logs);
+            });
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เปลี่ยนรหัสผ่านไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(220);
+      const current = mockAccounts.find(
+        (a) => a.Username.toLowerCase() === adminUser.toLowerCase()
+      );
+      if (!current || current.Password !== currentPassword) {
+        return {
+          ok: false,
+          error: 'INVALID_CREDENTIALS',
+          message: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
+        };
+      }
+      setMockAccounts((prev) =>
+        prev.map((a) =>
+          a.Username.toLowerCase() === adminUser.toLowerCase()
+            ? { ...a, Password: newPassword }
+            : a
+        )
+      );
+      setAdminLogs((prev) => [
+        {
+          Timestamp: nowTimestampString(),
+          AdminUser: adminUser,
+          Action: 'adminChangeOwnPassword',
+          TargetNationalID: '-',
+          ChangedFieldsSummary: 'เปลี่ยนรหัสผ่านบัญชีตนเองเรียบร้อย',
+        },
+        ...prev,
+      ]);
+      return { ok: true, data: { Username: adminUser } };
+    },
+    [adminToken, adminUser, mockAccounts]
+  );
+
   return (
     <MockStoreContext.Provider
       value={{
@@ -1497,6 +1584,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         adminCreateStaff,
         adminResetStaffPassword,
         adminDeleteStaff,
+        adminChangeOwnPassword,
       }}
     >
       {children}

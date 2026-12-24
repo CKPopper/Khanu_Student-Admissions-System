@@ -110,34 +110,82 @@ function setupSheets() {
  */
 function setAdminPasswordFromProperty() {
   var props = PropertiesService.getScriptProperties();
-  var newPassword = String(props.getProperty('ADMIN_INIT_PASSWORD') || '').trim();
+  var rawProp = props.getProperty('ADMIN_INIT_PASSWORD');
+  var newPassword = String(rawProp || '').trim();
   if (!newPassword || newPassword.length < 8) {
-    throw new Error('กรุณาตั้งค่า Script Property ชื่อ ADMIN_INIT_PASSWORD (อย่างน้อย 8 ตัวอักษร) ก่อนรันฟังก์ชันนี้');
+    throw new Error('ไม่พบค่า ADMIN_INIT_PASSWORD ใน Script Properties หรือรหัสผ่านสั้นกว่า 8 ตัวอักษร กรุณาตรวจสอบชื่อ Property ให้ตรงเป๊ะ (ตัวพิมพ์ใหญ่ทั้งหมด) แล้วกด Save script properties ก่อนกด Run');
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var adminSheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
-  var rows = adminSheet.getDataRange().getValues();
-  var salt = Utilities.getUuid().slice(0, 16);
-  var hash = sha256Hex_(salt + ':' + newPassword);
-  var updated = false;
-
-  for (var i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]).trim().toLowerCase() === 'admin') {
-      adminSheet.getRange(i + 1, 2, 1, 3).setValues([[salt, hash, 'superadmin']]);
-      updated = true;
-      break;
-    }
-  }
-  if (!updated) {
-    adminSheet.appendRow(['admin', salt, hash, 'superadmin']);
-  }
+  var result = upsertAdminCredential_(adminSheet, 'admin', newPassword, 'superadmin');
 
   props.deleteProperty('ADMIN_INIT_PASSWORD');
   CacheService.getScriptCache().remove('fail_admin');
   appendLog_('system', 'setAdminPassword', '-', 'ตั้ง/รีเซ็ตรหัสผ่านบัญชี admin ผ่าน Script Properties เรียบร้อย');
   SpreadsheetApp.flush();
-  Logger.log('ตั้งรหัสผ่านบัญชี admin สำเร็จ และลบ ADMIN_INIT_PASSWORD ออกจาก Script Properties แล้ว');
+  Logger.log(
+    'ตั้งรหัสผ่านบัญชี admin สำเร็จ (แถวที่ ' + result.row +
+    ', ลบแถวซ้ำ ' + result.removedDuplicates + ' แถว, hash len=' + result.hashLen +
+    ') และลบ ADMIN_INIT_PASSWORD ออกจาก Script Properties แล้ว'
+  );
+}
+
+/**
+ * ตรวจสอบสถานะบัญชีในชีต Admins (ไม่แสดงรหัสผ่านหรือค่า Hash)
+ */
+function checkAdminSetup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var adminSheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+  var rows = adminSheet.getDataRange().getValues();
+  Logger.log('จำนวนแถวในชีต Admins (รวมหัวตาราง): ' + rows.length);
+  for (var i = 1; i < rows.length; i++) {
+    var u = String(rows[i][0] || '').trim();
+    var s = String(rows[i][1] || '').trim();
+    var h = String(rows[i][2] || '').trim();
+    var r = String(rows[i][3] || '').trim();
+    Logger.log(
+      'แถว ' + (i + 1) + ': username="' + u + '", role="' + r + '", saltLen=' + s.length + ', hashLen=' + h.length
+    );
+  }
+  var hasPendingProp = Boolean(PropertiesService.getScriptProperties().getProperty('ADMIN_INIT_PASSWORD'));
+  Logger.log('มี ADMIN_INIT_PASSWORD ค้างอยู่ใน Script Properties หรือไม่: ' + hasPendingProp);
+}
+
+function upsertAdminCredential_(adminSheet, username, password, role) {
+  var target = String(username || '').trim().toLowerCase();
+  var rows = adminSheet.getDataRange().getValues();
+  var salt = Utilities.getUuid().slice(0, 16);
+  var hash = sha256Hex_(salt + ':' + password);
+  var matchedRows = [];
+
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() === target) {
+      matchedRows.push(i + 1);
+    }
+  }
+
+  var targetRow = -1;
+  var removedDuplicates = 0;
+
+  if (matchedRows.length > 0) {
+    targetRow = matchedRows[0];
+    var writeRange = adminSheet.getRange(targetRow, 1, 1, 4);
+    writeRange.setNumberFormat('@');
+    writeRange.setValues([[target, salt, hash, role]]);
+    // ลบแถวซ้ำจากล่างขึ้นบน เพื่อไม่ให้เหลือรหัสเก่าค้าง
+    for (var j = matchedRows.length - 1; j >= 1; j--) {
+      adminSheet.deleteRow(matchedRows[j]);
+      removedDuplicates++;
+    }
+  } else {
+    targetRow = adminSheet.getLastRow() + 1;
+    var appendRange = adminSheet.getRange(targetRow, 1, 1, 4);
+    appendRange.setNumberFormat('@');
+    appendRange.setValues([[target, salt, hash, role]]);
+  }
+
+  return { row: targetRow, removedDuplicates: removedDuplicates, hashLen: hash.length };
 }
 
 /**
@@ -286,6 +334,8 @@ function doPost(e) {
         return jsonResponse_(handleAdminResetStaffPassword_(token, payload));
       case 'adminDeleteStaff':
         return jsonResponse_(handleAdminDeleteStaff_(token, payload));
+      case 'adminChangeOwnPassword':
+        return jsonResponse_(handleAdminChangeOwnPassword_(token, payload));
       default:
         return jsonResponse_({
           ok: false,
@@ -637,9 +687,9 @@ function handleAdminLogin_(payload) {
     if (String(rows[i][0]).trim().toLowerCase() === username) {
       var rawRole = String(rows[i][3] || 'staff').trim().toLowerCase();
       matched = {
-        username: String(rows[i][0]).trim().toLowerCase(),
-        salt: String(rows[i][1]),
-        hash: String(rows[i][2]),
+        username: String(rows[i][0] || '').trim().toLowerCase(),
+        salt: String(rows[i][1] || '').trim(),
+        hash: String(rows[i][2] || '').trim(),
         role: rawRole === 'superadmin' ? 'superadmin' : 'staff',
       };
       break;
@@ -902,7 +952,10 @@ function handleAdminCreateStaff_(token, payload) {
 
     var salt = Utilities.getUuid().slice(0, 16);
     var hash = sha256Hex_(salt + ':' + password);
-    sheet.appendRow([username, salt, hash, 'staff']);
+    var nextRow = sheet.getLastRow() + 1;
+    var range = sheet.getRange(nextRow, 1, 1, 4);
+    range.setNumberFormat('@');
+    range.setValues([[username, salt, hash, 'staff']]);
     appendLog_(guard.session.username, 'adminCreateStaff', '-', 'สร้างบัญชี Staff: ' + username);
     SpreadsheetApp.flush();
 
@@ -945,7 +998,9 @@ function handleAdminResetStaffPassword_(token, payload) {
         }
         var salt = Utilities.getUuid().slice(0, 16);
         var hash = sha256Hex_(salt + ':' + password);
-        sheet.getRange(i + 1, 2, 1, 2).setValues([[salt, hash]]);
+        var pwRange = sheet.getRange(i + 1, 2, 1, 2);
+        pwRange.setNumberFormat('@');
+        pwRange.setValues([[salt, hash]]);
         CacheService.getScriptCache().remove('fail_' + username);
         appendLog_(guard.session.username, 'adminResetStaffPassword', '-', 'รีเซ็ตรหัสผ่านบัญชี Staff: ' + username);
         SpreadsheetApp.flush();
@@ -953,6 +1008,62 @@ function handleAdminResetStaffPassword_(token, payload) {
       }
     }
     return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบบัญชี Staff นี้ในระบบ' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleAdminChangeOwnPassword_(token, payload) {
+  var session = verifyAdminSession_(token);
+  if (!session) {
+    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
+  }
+
+  var currentPassword = String(payload.currentPassword || '');
+  var newPassword = String(payload.newPassword || '');
+  if (!currentPassword) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'กรุณากรอกรหัสผ่านปัจจุบัน' };
+  }
+  if (newPassword.length < 8) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร' };
+  }
+  if (newPassword === currentPassword) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม' };
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
+  }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+    var rows = sheet.getDataRange().getValues();
+    var matched = null;
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === session.username) {
+        matched = {
+          salt: String(rows[i][1] || '').trim(),
+          hash: String(rows[i][2] || '').trim(),
+          role: String(rows[i][3] || 'staff').trim().toLowerCase() === 'superadmin' ? 'superadmin' : 'staff',
+        };
+        break;
+      }
+    }
+
+    if (!matched || sha256Hex_(matched.salt + ':' + currentPassword) !== matched.hash) {
+      return {
+        ok: false,
+        error: 'INVALID_CREDENTIALS',
+        message: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
+      };
+    }
+
+    upsertAdminCredential_(sheet, session.username, newPassword, matched.role);
+    CacheService.getScriptCache().remove('fail_' + session.username);
+    appendLog_(session.username, 'adminChangeOwnPassword', '-', 'เปลี่ยนรหัสผ่านบัญชีตนเองเรียบร้อย');
+    SpreadsheetApp.flush();
+    return { ok: true, data: { Username: session.username } };
   } finally {
     lock.releaseLock();
   }
