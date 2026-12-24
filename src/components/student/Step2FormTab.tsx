@@ -14,6 +14,7 @@ import {
   GUARDIAN_RELATION_OPTIONS,
   RELIGION_OPTIONS,
   StudentRecord,
+  USE_MOCK_DATA,
 } from '../../types';
 import {
   formatThaiID,
@@ -25,6 +26,7 @@ import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
 export const Step2FormTab: React.FC = () => {
   const {
     configFlags,
+    checkStatus,
     getStudentById,
     submitStep2,
     prefillNationalId,
@@ -80,9 +82,9 @@ export const Step2FormTab: React.FC = () => {
     setSubmitError(null);
 
     const clean = sanitizeDigits(targetId, 13);
-    window.setTimeout(() => {
-      setVerifying(false);
+    void (async () => {
       if (!isValidThaiIDForApp(clean)) {
+        setVerifying(false);
         setUnlockedStudent(null);
         setGateError({
           code: 'INVALID_ID',
@@ -90,7 +92,90 @@ export const Step2FormTab: React.FC = () => {
         });
         return;
       }
-      const record = getStudentById(clean);
+
+      let record: StudentRecord | undefined;
+      if (USE_MOCK_DATA) {
+        record = getStudentById(clean);
+      } else {
+        const res = await checkStatus(clean);
+        if (!res.ok || !res.data) {
+          setVerifying(false);
+          setUnlockedStudent(null);
+          setGateError({
+            code: res.error || 'NOT_FOUND',
+            message: res.message || 'ไม่พบข้อมูลการสมัครขั้นที่ 1 ในระบบ',
+          });
+          return;
+        }
+        const d = res.data;
+        record = {
+          NationalID: d.NationalID,
+          ApplicationNo: d.ApplicationNo,
+          Prefix: d.Prefix,
+          FirstName: d.MaskedName,
+          LastName: '',
+          BirthDate: '',
+          Gender: '',
+          Level: d.Level,
+          ApplyType: d.ApplyType,
+          TrackChoice: d.TrackChoice,
+          Phone: '',
+          PrevSchool: '',
+          GPAX: '',
+          DocType: 'ปพ.1',
+          PhotoURL: '',
+          DocURL: '',
+          SpecialDocURL: '',
+          ConsentPDPA: true,
+          SubmittedAt_S1: d.SubmittedAt_S1,
+          Status_S1: d.Status_S1,
+          Remark_S1: d.Remark_S1,
+          NameEN: '',
+          Nationality: 'ไทย',
+          Religion: 'พุทธ',
+          BloodGroup: 'ไม่ทราบ',
+          MedicalAllergy: '',
+          ConsentSensitive: false,
+          HouseNo: '',
+          Moo: '',
+          Road: '',
+          SubDistrict: '',
+          District: 'ขาณุวรลักษบุรี',
+          Province: 'กำแพงเพชร',
+          PostalCode: '62130',
+          FatherName: '',
+          FatherID: '',
+          FatherOccupation: '',
+          FatherPhone: '',
+          MotherName: '',
+          MotherID: '',
+          MotherOccupation: '',
+          MotherPhone: '',
+          GuardianRelation: 'บิดา',
+          GuardianName: '',
+          GuardianID: '',
+          GuardianOccupation: '',
+          GuardianPhone: '',
+          SubmittedAt_S2: '',
+          Status_S2: d.Status_S2,
+          Remark_S2: d.Remark_S2,
+          PorPor1FullURL: '',
+          HouseRegURL: '',
+          IDCardURL: '',
+          OtherDocURL: '',
+          SubmittedAt_S3: '',
+          Status_S3: d.Status_S3,
+          Remark_S3: d.Remark_S3,
+          AdmissionResult: d.AdmissionResult || 'รอประกาศผล',
+          AssignedTrack: d.AssignedTrack || '',
+          AssignedRoom: d.AssignedRoom || '',
+          ReserveRank: d.ReserveRank || '',
+          ConfirmDeadline: d.ConfirmDeadline || '',
+          UpdatedAt: d.UpdatedAt,
+        };
+      }
+
+      setVerifying(false);
       if (!record) {
         setUnlockedStudent(null);
         setGateError({
@@ -116,7 +201,6 @@ export const Step2FormTab: React.FC = () => {
         return;
       }
 
-      // Populate existing values
       setUnlockedStudent(record);
       setNameEN(record.NameEN || '');
       setNationality(record.Nationality || 'ไทย');
@@ -144,7 +228,7 @@ export const Step2FormTab: React.FC = () => {
       setGuardianID(record.GuardianID || '');
       setGuardianOccupation(record.GuardianOccupation || '');
       setGuardianPhone(record.GuardianPhone || '');
-    }, 240);
+    })();
   };
 
   useEffect(() => {

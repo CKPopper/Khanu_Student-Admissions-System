@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  RefreshCw,
   Search,
   ShieldAlert,
   Users,
@@ -20,8 +21,10 @@ import {
   SCHOOL_INFO,
   STEP_STATUS_OPTIONS,
   StudentRecord,
+  SystemConfigFlags,
   TRACK_OPTIONS_M1,
   TRACK_OPTIONS_M4,
+  USE_MOCK_DATA,
 } from '../../types';
 import {
   exportStudentsToCSV,
@@ -44,11 +47,16 @@ export const AdminPortal: React.FC = () => {
     maxLoginAttempts,
     adminLogin,
     adminLogout,
+    adminGetAll,
     adminUpdateStudent,
+    configFlags,
+    toggleConfigFlag,
     students,
     setViewMode,
     resetMockData,
   } = useMockStore();
+
+  const [refreshing, setRefreshing] = useState(false);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -68,6 +76,30 @@ export const AdminPortal: React.FC = () => {
   const showToast = (msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg(null), 3200);
+  };
+
+  useEffect(() => {
+    if (!adminToken || USE_MOCK_DATA) return;
+    let active = true;
+    setRefreshing(true);
+    void adminGetAll().finally(() => {
+      if (active) setRefreshing(false);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminToken]);
+
+  const handleRefreshFromGas = async () => {
+    setRefreshing(true);
+    const res = await adminGetAll();
+    setRefreshing(false);
+    if (res.ok) {
+      showToast('ดึงข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว');
+    } else if (res.message) {
+      showToast(res.message);
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -348,7 +380,9 @@ export const AdminPortal: React.FC = () => {
             <p className="text-2xl sm:text-3xl font-semibold text-slate-900 mt-1 tabular-nums">
               {kpis.total}
             </p>
-            <p className="text-[11px] text-slate-400 mt-1">รายการในระบบจำลอง</p>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {USE_MOCK_DATA ? 'รายการในระบบจำลอง' : 'รายการใน Google Sheets'}
+            </p>
           </div>
           <button
             type="button"
@@ -386,6 +420,50 @@ export const AdminPortal: React.FC = () => {
             <p className="text-[11px] text-slate-500 mt-1">ปลดล็อกขั้นที่ 2–3 แล้ว</p>
           </div>
         </section>
+
+        {/* Live Config Controls (shown when connected to GAS) */}
+        {!USE_MOCK_DATA && (
+          <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-[#162D50]">ควบคุมระบบเปิด-ปิด (ชีต Config):</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {(
+                [
+                  { key: 'IS_OPEN_STEP1', label: 'ขั้นที่ 1' },
+                  { key: 'IS_OPEN_STEP2', label: 'ขั้นที่ 2' },
+                  { key: 'IS_OPEN_STEP3', label: 'ขั้นที่ 3' },
+                  { key: 'IS_OPEN_RESULT', label: 'ประกาศผล' },
+                ] as Array<{ key: keyof SystemConfigFlags; label: string }>
+              ).map(({ key, label }) => {
+                const active = configFlags[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleConfigFlag(key)}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-slate-100 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    <span>{label}: {active ? 'เปิด' : 'ปิด'}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void handleRefreshFromGas()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>รีเฟรช</span>
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Sub-navigation Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">

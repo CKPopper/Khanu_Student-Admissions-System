@@ -10,6 +10,7 @@ import {
   UploadedFileMeta,
   ViewMode,
 } from './types';
+import { gasPost, USE_MOCK_DATA } from './config';
 import {
   isValidThaiIDForApp,
   maskNamePDPA,
@@ -349,8 +350,12 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     IS_OPEN_STEP3: true,
     IS_OPEN_RESULT: true,
   });
-  const [students, setStudents] = useState<StudentRecord[]>(() => createInitialSeedStudents());
-  const [adminLogs, setAdminLogs] = useState<AdminLogRecord[]>(() => createInitialAdminLogs());
+  const [students, setStudents] = useState<StudentRecord[]>(() =>
+    USE_MOCK_DATA ? createInitialSeedStudents() : []
+  );
+  const [adminLogs, setAdminLogs] = useState<AdminLogRecord[]>(() =>
+    USE_MOCK_DATA ? createInitialAdminLogs() : []
+  );
   const [adminToken, setAdminToken] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem(ADMIN_TOKEN_KEY);
@@ -406,9 +411,43 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [failedLoginAttempts]);
 
-  const toggleConfigFlag = useCallback((key: keyof SystemConfigFlags) => {
-    setConfigFlags((prev) => ({ ...prev, [key]: !prev[key] }));
+  // Fetch live config flags from Google Sheets when running against GAS
+  useEffect(() => {
+    if (USE_MOCK_DATA) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await gasPost<ApiResult<SystemConfigFlags>>('getConfig');
+        if (!cancelled && res.ok && res.data) {
+          setConfigFlags(res.data);
+        }
+      } catch {
+        // Keep defaults if offline during boot
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const toggleConfigFlag = useCallback(
+    (key: keyof SystemConfigFlags) => {
+      const nextVal = !configFlags[key];
+      setConfigFlags((prev) => ({ ...prev, [key]: nextVal }));
+      if (!USE_MOCK_DATA && adminToken) {
+        void gasPost<ApiResult<SystemConfigFlags>>(
+          'adminUpdateConfig',
+          { key, value: nextVal },
+          adminToken
+        ).then((res) => {
+          if (res.ok && res.data) {
+            setConfigFlags(res.data);
+          }
+        });
+      }
+    },
+    [configFlags, adminToken]
+  );
 
   const jumpToStudentTabWithId = useCallback((tab: StudentTab, nationalId: string) => {
     setPrefillNationalId(sanitizeDigits(nationalId, 13));
@@ -440,7 +479,6 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: checkStatus
   const checkStatus = useCallback(
     async (nationalId: string): Promise<ApiResult<StatusCheckResponse>> => {
-      await sleep(320);
       const clean = sanitizeDigits(nationalId, 13);
       if (!isValidThaiIDForApp(clean)) {
         return {
@@ -449,6 +487,20 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (ไม่ผ่านการตรวจสอบ Checksum 13 หลัก)',
         };
       }
+      if (!USE_MOCK_DATA) {
+        try {
+          return await gasPost<ApiResult<StatusCheckResponse>>('checkStatus', {
+            nationalId: clean,
+          });
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อ GAS ไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(320);
       const record = students.find((s) => s.NationalID === clean);
       if (!record) {
         return {
@@ -493,7 +545,6 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: submitStep1
   const submitStep1 = useCallback(
     async (payload: SubmitStep1Payload): Promise<ApiResult<StudentRecord>> => {
-      await sleep(420);
       if (!configFlags.IS_OPEN_STEP1) {
         return {
           ok: false,
@@ -516,6 +567,21 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'กรุณาติ๊กยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนส่งใบสมัคร',
         };
       }
+      if (!USE_MOCK_DATA) {
+        try {
+          return await gasPost<ApiResult<StudentRecord>>('submitStep1', {
+            ...payload,
+            NationalID: cleanId,
+          });
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อ GAS ไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(420);
 
       const ts = nowTimestampString();
       const existing = students.find((s) => s.NationalID === cleanId);
@@ -629,7 +695,6 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: submitStep2
   const submitStep2 = useCallback(
     async (payload: SubmitStep2Payload): Promise<ApiResult<StudentRecord>> => {
-      await sleep(400);
       if (!configFlags.IS_OPEN_STEP2) {
         return {
           ok: false,
@@ -645,6 +710,21 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'เลขประจำตัวประชาชนไม่ถูกต้อง',
         };
       }
+      if (!USE_MOCK_DATA) {
+        try {
+          return await gasPost<ApiResult<StudentRecord>>('submitStep2', {
+            ...payload,
+            NationalID: cleanId,
+          });
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อ GAS ไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(400);
       const existing = students.find((s) => s.NationalID === cleanId);
       if (!existing) {
         return {
@@ -710,7 +790,6 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: submitStep3
   const submitStep3 = useCallback(
     async (payload: SubmitStep3Payload): Promise<ApiResult<StudentRecord>> => {
-      await sleep(420);
       if (!configFlags.IS_OPEN_STEP3) {
         return {
           ok: false,
@@ -726,6 +805,21 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'เลขประจำตัวประชาชนไม่ถูกต้อง',
         };
       }
+      if (!USE_MOCK_DATA) {
+        try {
+          return await gasPost<ApiResult<StudentRecord>>('submitStep3', {
+            ...payload,
+            NationalID: cleanId,
+          });
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อ GAS ไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(420);
       const existing = students.find((s) => s.NationalID === cleanId);
       if (!existing) {
         return {
@@ -776,6 +870,30 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       username: string,
       password: string
     ): Promise<ApiResult<{ token: string; username: string }>> => {
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<{ token: string; username: string }>>('adminLogin', {
+            username,
+            password,
+          });
+          if (res.ok && res.data) {
+            setAdminToken(res.data.token);
+            setAdminUser(res.data.username);
+            setFailedLoginAttempts(0);
+          } else if (res.error === 'INVALID_CREDENTIALS') {
+            setFailedLoginAttempts((n) => Math.min(MAX_LOGIN_ATTEMPTS, n + 1));
+          } else if (res.error === 'RATE_LIMITED') {
+            setFailedLoginAttempts(MAX_LOGIN_ATTEMPTS);
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อ GAS ไม่สำเร็จ',
+          };
+        }
+      }
       await sleep(360);
       if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
         return {
@@ -823,6 +941,18 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Action: adminLogout
   const adminLogout = useCallback(async (): Promise<ApiResult<null>> => {
+    if (!USE_MOCK_DATA) {
+      try {
+        await gasPost<ApiResult<null>>('adminLogout', {}, adminToken);
+      } catch {
+        // Always clear local session on logout
+      }
+      setAdminToken(null);
+      setAdminUser(null);
+      setStudents([]);
+      setAdminLogs([]);
+      return { ok: true, data: null };
+    }
     await sleep(150);
     if (adminUser) {
       setAdminLogs((prev) => [
@@ -839,11 +969,10 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setAdminToken(null);
     setAdminUser(null);
     return { ok: true, data: null };
-  }, [adminUser]);
+  }, [adminUser, adminToken]);
 
   // Action: adminGetAll
   const adminGetAll = useCallback(async (): Promise<ApiResult<StudentRecord[]>> => {
-    await sleep(220);
     if (!adminToken) {
       return {
         ok: false,
@@ -851,6 +980,35 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         message: 'กรุณาเข้าสู่ระบบผู้ดูแลก่อนเรียกดูข้อมูล',
       };
     }
+    if (!USE_MOCK_DATA) {
+      try {
+        const res = await gasPost<
+          ApiResult<{
+            students: StudentRecord[];
+            logs: AdminLogRecord[];
+            config: SystemConfigFlags;
+          }>
+        >('adminGetAll', {}, adminToken);
+        if (res.ok && res.data) {
+          setStudents(res.data.students);
+          setAdminLogs(res.data.logs);
+          if (res.data.config) setConfigFlags(res.data.config);
+          return { ok: true, data: res.data.students };
+        }
+        if (res.error === 'UNAUTHORIZED') {
+          setAdminToken(null);
+          setAdminUser(null);
+        }
+        return { ok: false, error: res.error, message: res.message };
+      } catch (err) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: err instanceof Error ? err.message : 'โหลดข้อมูลจาก GAS ไม่สำเร็จ',
+        };
+      }
+    }
+    await sleep(220);
     return { ok: true, data: students };
   }, [adminToken, students]);
 
@@ -860,7 +1018,6 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       nationalId: string,
       partial: Partial<StudentRecord>
     ): Promise<ApiResult<StudentRecord>> => {
-      await sleep(340);
       if (!adminToken) {
         return {
           ok: false,
@@ -868,6 +1025,38 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่',
         };
       }
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<StudentRecord>>(
+            'adminUpdateStudent',
+            { nationalId, partial },
+            adminToken
+          );
+          if (res.ok && res.data) {
+            setStudents((prev) =>
+              prev.map((s) => (s.NationalID === nationalId ? res.data! : s))
+            );
+            // Refresh logs silently
+            void gasPost<
+              ApiResult<{
+                students: StudentRecord[];
+                logs: AdminLogRecord[];
+                config: SystemConfigFlags;
+              }>
+            >('adminGetAll', {}, adminToken).then((all) => {
+              if (all.ok && all.data) setAdminLogs(all.data.logs);
+            });
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'อัปเดตข้อมูลไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(340);
       const existing = students.find((s) => s.NationalID === nationalId);
       if (!existing) {
         return {
@@ -920,7 +1109,6 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     async (
       rows: CsvResultRow[]
     ): Promise<ApiResult<{ updatedCount: number; skippedCount: number }>> => {
-      await sleep(450);
       if (!adminToken) {
         return {
           ok: false,
@@ -928,6 +1116,37 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'กรุณาเข้าสู่ระบบผู้ดูแลก่อนนำเข้าข้อมูล',
         };
       }
+      if (!USE_MOCK_DATA) {
+        try {
+          const res = await gasPost<ApiResult<{ updatedCount: number; skippedCount: number }>>(
+            'adminImportResults',
+            { rows },
+            adminToken
+          );
+          if (res.ok) {
+            void gasPost<
+              ApiResult<{
+                students: StudentRecord[];
+                logs: AdminLogRecord[];
+                config: SystemConfigFlags;
+              }>
+            >('adminGetAll', {}, adminToken).then((all) => {
+              if (all.ok && all.data) {
+                setStudents(all.data.students);
+                setAdminLogs(all.data.logs);
+              }
+            });
+          }
+          return res;
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'นำเข้าข้อมูลไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(450);
 
       const validRows = rows.filter((r) => r.isValidId && r.existsInSystem);
       const validMap = new Map(validRows.map((r) => [r.NationalID, r]));

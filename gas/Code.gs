@@ -1,0 +1,928 @@
+/**
+ * ระบบรับสมัครนักเรียนออนไลน์ โรงเรียนขาณุวิทยา — Backend (Google Apps Script)
+ * เก็บข้อมูลลง Google Sheets และเก็บไฟล์รูป/เอกสารลง Google Drive
+ *
+ * วิธีติดตั้งเบื้องต้น:
+ * 1. สร้าง Google Sheet ใหม่ -> ไปที่ ส่วนขยาย (Extensions) > Apps Script
+ * 2. ลบโค้ดเดิม แล้ววางไฟล์นี้ทั้งหมด -> กดบันทึก (Save)
+ * 3. เลือกฟังก์ชัน setupSheets จากแถบด้านบน แล้วกด Run (อนุญาตสิทธิ์ครั้งแรก)
+ * 4. (ถ้าต้องการข้อมูลทดสอบ) เลือกฟังก์ชัน seedMockData แล้วกด Run
+ * 5. กด Deploy > New deployment > เลือกประเภท Web app
+ *    - Execute as: Me
+ *    - Who has access: Anyone
+ * 6. นำ Web App URL ที่ได้ไปใส่ในตัวแปร VITE_GAS_WEB_APP_URL ในไฟล์ .env ของหน้าเว็บ
+ */
+
+var SHEET_NAMES = {
+  STUDENTS: 'Students',
+  LOGS: 'Admin_Logs',
+  CONFIG: 'Config',
+  ADMINS: 'Admins',
+};
+
+var DRIVE_FOLDER_NAME = 'KanuAdmissions_Files';
+var TOKEN_TTL_SECONDS = 6 * 60 * 60; // 6 ชั่วโมง
+var MAX_LOGIN_ATTEMPTS = 5;
+var LOCKOUT_TTL_SECONDS = 15 * 60; // 15 นาที
+
+var STUDENT_HEADERS = [
+  'ApplicationNo', 'NationalID', 'Prefix', 'FirstName', 'LastName',
+  'BirthDate', 'Gender', 'Level', 'ApplyType', 'TrackChoice',
+  'Phone', 'PrevSchool', 'GPAX', 'DocType',
+  'PhotoURL', 'DocURL', 'SpecialDocURL', 'ConsentPDPA',
+  'SubmittedAt_S1', 'Status_S1', 'Remark_S1',
+  'NameEN', 'Nationality', 'Religion', 'BloodGroup', 'MedicalAllergy', 'ConsentSensitive',
+  'HouseNo', 'Moo', 'Road', 'SubDistrict', 'District', 'Province', 'PostalCode',
+  'FatherName', 'FatherID', 'FatherOccupation', 'FatherPhone',
+  'MotherName', 'MotherID', 'MotherOccupation', 'MotherPhone',
+  'GuardianRelation', 'GuardianName', 'GuardianID', 'GuardianOccupation', 'GuardianPhone',
+  'SubmittedAt_S2', 'Status_S2', 'Remark_S2',
+  'PorPor1FullURL', 'HouseRegURL', 'IDCardURL', 'OtherDocURL',
+  'SubmittedAt_S3', 'Status_S3', 'Remark_S3',
+  'AdmissionResult', 'AssignedTrack', 'AssignedRoom', 'ReserveRank', 'ConfirmDeadline',
+  'UpdatedAt',
+];
+
+var LOG_HEADERS = [
+  'Timestamp', 'AdminUser', 'Action', 'TargetNationalID', 'ChangedFieldsSummary',
+];
+
+var CONFIG_HEADERS = ['Key', 'Value', 'Description'];
+var ADMIN_HEADERS = ['Username', 'Salt', 'PasswordHash', 'Role'];
+
+var EDITABLE_BY_ADMIN = [
+  'Prefix', 'FirstName', 'LastName', 'BirthDate', 'Gender',
+  'Level', 'ApplyType', 'TrackChoice', 'Phone', 'PrevSchool', 'GPAX', 'DocType',
+  'Status_S1', 'Remark_S1', 'Status_S2', 'Remark_S2', 'Status_S3', 'Remark_S3',
+  'AdmissionResult', 'AssignedTrack', 'AssignedRoom', 'ReserveRank', 'ConfirmDeadline',
+];
+
+var VALID_STEP_STATUSES = [
+  'ยังไม่ได้ดำเนินการ', 'รอตรวจสอบ', 'ต้องแก้ไขเอกสาร', 'ผ่านการตรวจสอบ',
+];
+
+var VALID_ADMISSION_RESULTS = [
+  'รอประกาศผล', 'ผ่านการคัดเลือก (ตัวจริง)', 'ตัวสำรอง', 'ไม่ผ่านการคัดเลือก',
+];
+
+/**
+ * ตั้งค่า Sheet ทั้ง 4 แผ่น + โฟลเดอร์ Google Drive + บัญชีแอดมินเริ่มต้น (admin / 1234)
+ * กด Run ครั้งแรกจากหน้า Apps Script Editor
+ */
+function setupSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+  ensureSheet_(ss, SHEET_NAMES.LOGS, LOG_HEADERS);
+
+  var configSheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
+  if (configSheet.getLastRow() === 1) {
+    configSheet.getRange(2, 1, 4, 3).setValues([
+      ['IS_OPEN_STEP1', 'true', 'เปิดรับสมัครขั้นที่ 1'],
+      ['IS_OPEN_STEP2', 'true', 'เปิดบันทึกข้อมูลมอบตัวขั้นที่ 2'],
+      ['IS_OPEN_STEP3', 'true', 'เปิดส่งเอกสารเพิ่มเติมขั้นที่ 3'],
+      ['IS_OPEN_RESULT', 'true', 'เปิดประกาศผลการคัดเลือก'],
+    ]);
+  }
+
+  var adminSheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+  if (adminSheet.getLastRow() === 1) {
+    var salt = Utilities.getUuid().slice(0, 16);
+    var hash = sha256Hex_(salt + ':1234');
+    adminSheet.getRange(2, 1, 1, 4).setValues([
+      ['admin', salt, hash, 'superadmin'],
+    ]);
+  }
+
+  var folderId = getOrCreateRootFolderId_();
+  Logger.log('ตั้งค่าเสร็จสมบูรณ์! โฟลเดอร์ Drive ID: ' + folderId);
+  Logger.log('บัญชีแอดมินเริ่มต้น: username=admin / password=1234 (ควรเปลี่ยนรหัสก่อนใช้งานจริง)');
+}
+
+/**
+ * เพิ่มข้อมูลทดสอบ 3 รายการลงในชีต Students (optional)
+ */
+function seedMockData() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+  var now = new Date().toISOString();
+
+  var existingIds = getExistingIdsMap_(sheet);
+  var samples = [
+    {
+      ApplicationNo: 'KW69-00101',
+      NationalID: '1100400123456',
+      Prefix: 'นาย',
+      FirstName: 'กิตติพงศ์',
+      LastName: 'ใจมั่น',
+      BirthDate: '2011-05-14',
+      Gender: 'ชาย',
+      Level: 'ม.4',
+      ApplyType: 'โควตานักเรียนเดิม ม.3',
+      TrackChoice: 'วิทย์-คณิต',
+      Phone: '089-412-5588',
+      PrevSchool: 'โรงเรียนขาณุวิทยา',
+      GPAX: '3.78',
+      DocType: 'ปพ.1',
+      ConsentPDPA: 'true',
+      SubmittedAt_S1: now,
+      Status_S1: 'ผ่านการตรวจสอบ',
+      Remark_S1: 'เอกสารครบถ้วนและชัดเจน',
+      Status_S2: 'ยังไม่ได้ดำเนินการ',
+      Status_S3: 'ยังไม่ได้ดำเนินการ',
+      AdmissionResult: 'ผ่านการคัดเลือก (ตัวจริง)',
+      AssignedTrack: 'วิทย์-คณิต',
+      AssignedRoom: 'ม.4/1',
+      ConfirmDeadline: '2027-04-05',
+      UpdatedAt: now,
+    },
+    {
+      ApplicationNo: 'KW69-00102',
+      NationalID: '1100400999999',
+      Prefix: 'นางสาว',
+      FirstName: 'นภัสสร',
+      LastName: 'สุขเจริญ',
+      BirthDate: '2011-08-22',
+      Gender: 'หญิง',
+      Level: 'ม.4',
+      ApplyType: 'ห้องเรียนทั่วไป (สอบคัดเลือก)',
+      TrackChoice: 'ศิลป์-คำนวณ',
+      Phone: '081-904-3321',
+      PrevSchool: 'โรงเรียนสลกบาตรวิทยา',
+      GPAX: '3.25',
+      DocType: 'ปพ.1',
+      ConsentPDPA: 'true',
+      SubmittedAt_S1: now,
+      Status_S1: 'ต้องแก้ไขเอกสาร',
+      Remark_S1: 'รูปถ่าย ปพ.1 ไม่ชัด กรุณาอัปโหลดใหม่',
+      Status_S2: 'ยังไม่ได้ดำเนินการ',
+      Status_S3: 'ยังไม่ได้ดำเนินการ',
+      AdmissionResult: 'รอประกาศผล',
+      UpdatedAt: now,
+    },
+    {
+      ApplicationNo: 'KW69-00103',
+      NationalID: '1100400888888',
+      Prefix: 'ด.ช.',
+      FirstName: 'ธนภัทร',
+      LastName: 'วัฒนากูล',
+      BirthDate: '2014-01-30',
+      Gender: 'ชาย',
+      Level: 'ม.1',
+      ApplyType: 'นอกเขตพื้นที่บริการ',
+      TrackChoice: 'ห้องเรียนทั่วไป (วิทย์-คณิต)',
+      Phone: '092-311-7745',
+      PrevSchool: 'โรงเรียนอนุบาลขาณุวรลักษบุรี',
+      GPAX: '3.12',
+      DocType: 'ปพ.7',
+      ConsentPDPA: 'true',
+      SubmittedAt_S1: now,
+      Status_S1: 'รอตรวจสอบ',
+      Status_S2: 'ยังไม่ได้ดำเนินการ',
+      Status_S3: 'ยังไม่ได้ดำเนินการ',
+      AdmissionResult: 'ไม่ผ่านการคัดเลือก',
+      UpdatedAt: now,
+    },
+  ];
+
+  samples.forEach(function (obj) {
+    if (!existingIds[obj.NationalID]) {
+      appendObjectAsRow_(sheet, STUDENT_HEADERS, obj);
+    }
+  });
+}
+
+/**
+ * HTTP GET (สำหรับตรวจสุขภาพ endpoint หรือดึงค่า Config เบื้องต้น)
+ */
+function doGet(e) {
+  var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'getConfig';
+  if (action === 'getConfig') {
+    return jsonResponse_({ ok: true, data: getConfigFlags_() });
+  }
+  return jsonResponse_({ ok: true, message: 'Kanu Admissions GAS API Ready' });
+}
+
+/**
+ * HTTP POST — รับ Content-Type: text/plain JSON เพื่อหลีกเลี่ยง CORS preflight บน GitHub Pages
+ */
+function doPost(e) {
+  try {
+    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    var body = JSON.parse(raw);
+    var action = String(body.action || '');
+    var payload = body.payload || {};
+    var token = String(body.token || '');
+
+    switch (action) {
+      case 'getConfig':
+        return jsonResponse_({ ok: true, data: getConfigFlags_() });
+      case 'checkStatus':
+        return jsonResponse_(handleCheckStatus_(payload));
+      case 'submitStep1':
+        return jsonResponse_(handleSubmitStep1_(payload));
+      case 'submitStep2':
+        return jsonResponse_(handleSubmitStep2_(payload));
+      case 'submitStep3':
+        return jsonResponse_(handleSubmitStep3_(payload));
+      case 'adminLogin':
+        return jsonResponse_(handleAdminLogin_(payload));
+      case 'adminLogout':
+        return jsonResponse_(handleAdminLogout_(token));
+      case 'adminGetAll':
+        return jsonResponse_(handleAdminGetAll_(token));
+      case 'adminUpdateStudent':
+        return jsonResponse_(handleAdminUpdateStudent_(token, payload));
+      case 'adminImportResults':
+        return jsonResponse_(handleAdminImportResults_(token, payload));
+      case 'adminUpdateConfig':
+        return jsonResponse_(handleAdminUpdateConfig_(token, payload));
+      default:
+        return jsonResponse_({
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'ไม่รู้จัก action: ' + action,
+        });
+    }
+  } catch (err) {
+    return jsonResponse_({
+      ok: false,
+      error: 'VALIDATION_ERROR',
+      message: 'เกิดข้อผิดพลาดฝั่งเซิร์ฟเวอร์: ' + String(err.message || err),
+    });
+  }
+}
+
+/* ==================== PUBLIC STUDENT ACTIONS ==================== */
+
+function handleCheckStatus_(payload) {
+  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  if (!isValidThaiId_(id)) {
+    return {
+      ok: false,
+      error: 'INVALID_ID',
+      message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (ไม่ผ่านการตรวจสอบ Checksum 13 หลัก)',
+    };
+  }
+
+  var record = findStudentById_(id);
+  if (!record) {
+    return {
+      ok: false,
+      error: 'NOT_FOUND',
+      message: 'ไม่พบข้อมูลการสมัครของเลขประจำตัวประชาชนนี้ในระบบ',
+    };
+  }
+
+  var cfg = getConfigFlags_();
+  var out = {
+    NationalID: record.NationalID,
+    ApplicationNo: record.ApplicationNo,
+    MaskedName: maskNamePDPA_(record.Prefix, record.FirstName, record.LastName),
+    Prefix: record.Prefix,
+    Level: record.Level,
+    ApplyType: record.ApplyType,
+    TrackChoice: record.TrackChoice,
+    SubmittedAt_S1: record.SubmittedAt_S1,
+    Status_S1: record.Status_S1 || 'ยังไม่ได้ดำเนินการ',
+    Remark_S1: record.Remark_S1 || '',
+    Status_S2: record.Status_S2 || 'ยังไม่ได้ดำเนินการ',
+    Remark_S2: record.Remark_S2 || '',
+    Status_S3: record.Status_S3 || 'ยังไม่ได้ดำเนินการ',
+    Remark_S3: record.Remark_S3 || '',
+    IS_OPEN_RESULT: cfg.IS_OPEN_RESULT,
+    UpdatedAt: record.UpdatedAt,
+  };
+
+  if (cfg.IS_OPEN_RESULT) {
+    out.AdmissionResult = record.AdmissionResult || 'รอประกาศผล';
+    out.AssignedTrack = record.AssignedTrack || '';
+    out.AssignedRoom = record.AssignedRoom || '';
+    out.ReserveRank = record.ReserveRank || '';
+    out.ConfirmDeadline = record.ConfirmDeadline || '';
+  }
+
+  return { ok: true, data: out };
+}
+
+function handleSubmitStep1_(payload) {
+  var cfg = getConfigFlags_();
+  if (!cfg.IS_OPEN_STEP1) {
+    return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับสมัครในขั้นตอนที่ 1 แล้ว' };
+  }
+
+  var id = sanitizeDigits_(payload.NationalID || '', 13);
+  if (!isValidThaiId_(id)) {
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชน 13 หลักไม่ถูกต้อง' };
+  }
+  if (!payload.ConsentPDPA) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'กรุณาติ๊กยินยอมนโยบาย PDPA ก่อนส่งใบสมัคร' };
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+    var now = new Date().toISOString();
+    var existingRow = findRowIndexById_(sheet, id);
+
+    // Upload files to Google Drive if base64 dataUrl provided
+    var photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
+    var docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
+    var specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
+
+    if (existingRow > 0) {
+      var current = rowToObject_(sheet, STUDENT_HEADERS, existingRow);
+      var updated = mergeObjects_(current, {
+        Prefix: str_(payload.Prefix),
+        FirstName: str_(payload.FirstName),
+        LastName: str_(payload.LastName),
+        BirthDate: str_(payload.BirthDate),
+        Gender: str_(payload.Gender),
+        Level: str_(payload.Level),
+        ApplyType: str_(payload.ApplyType),
+        TrackChoice: str_(payload.TrackChoice),
+        Phone: str_(payload.Phone),
+        PrevSchool: str_(payload.PrevSchool),
+        GPAX: str_(payload.GPAX),
+        DocType: str_(payload.DocType),
+        PhotoURL: photoUrl || current.PhotoURL || '',
+        DocURL: docUrl || current.DocURL || '',
+        SpecialDocURL: specialUrl || current.SpecialDocURL || '',
+        ConsentPDPA: 'true',
+        SubmittedAt_S1: now,
+        Status_S1: 'รอตรวจสอบ',
+        UpdatedAt: now,
+      });
+      writeObjectToRow_(sheet, STUDENT_HEADERS, existingRow, updated);
+      return { ok: true, data: normalizeStudentOut_(updated) };
+    }
+
+    var nextNum = Math.max(101, sheet.getLastRow() + 100);
+    var newObj = {
+      ApplicationNo: 'KW69-' + String(nextNum).padStart(5, '0'),
+      NationalID: id,
+      Prefix: str_(payload.Prefix),
+      FirstName: str_(payload.FirstName),
+      LastName: str_(payload.LastName),
+      BirthDate: str_(payload.BirthDate),
+      Gender: str_(payload.Gender),
+      Level: str_(payload.Level),
+      ApplyType: str_(payload.ApplyType),
+      TrackChoice: str_(payload.TrackChoice),
+      Phone: str_(payload.Phone),
+      PrevSchool: str_(payload.PrevSchool),
+      GPAX: str_(payload.GPAX),
+      DocType: str_(payload.DocType),
+      PhotoURL: photoUrl || '',
+      DocURL: docUrl || '',
+      SpecialDocURL: specialUrl || '',
+      ConsentPDPA: 'true',
+      SubmittedAt_S1: now,
+      Status_S1: 'รอตรวจสอบ',
+      Remark_S1: '',
+      Status_S2: 'ยังไม่ได้ดำเนินการ',
+      Status_S3: 'ยังไม่ได้ดำเนินการ',
+      AdmissionResult: 'รอประกาศผล',
+      UpdatedAt: now,
+    };
+    appendObjectAsRow_(sheet, STUDENT_HEADERS, newObj);
+    return { ok: true, data: normalizeStudentOut_(newObj) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleSubmitStep2_(payload) {
+  var cfg = getConfigFlags_();
+  if (!cfg.IS_OPEN_STEP2) {
+    return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับบันทึกข้อมูลมอบตัว (ขั้นที่ 2) แล้ว' };
+  }
+
+  var id = sanitizeDigits_(payload.NationalID || '', 13);
+  if (!isValidThaiId_(id)) {
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+    var rowIdx = findRowIndexById_(sheet, id);
+    if (rowIdx < 0) {
+      return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลการสมัครขั้นที่ 1 ในระบบ' };
+    }
+    var current = rowToObject_(sheet, STUDENT_HEADERS, rowIdx);
+    if (current.Status_S1 !== 'ผ่านการตรวจสอบ') {
+      return { ok: false, error: 'STEP1_REQUIRED', message: 'ต้องผ่านการตรวจสอบเอกสารขั้นที่ 1 ก่อน' };
+    }
+    if (current.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
+      return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
+    }
+
+    var now = new Date().toISOString();
+    var updated = mergeObjects_(current, {
+      NameEN: str_(payload.NameEN),
+      Nationality: str_(payload.Nationality),
+      Religion: str_(payload.Religion),
+      BloodGroup: str_(payload.BloodGroup),
+      MedicalAllergy: str_(payload.MedicalAllergy),
+      ConsentSensitive: payload.ConsentSensitive ? 'true' : 'false',
+      HouseNo: str_(payload.HouseNo),
+      Moo: str_(payload.Moo),
+      Road: str_(payload.Road),
+      SubDistrict: str_(payload.SubDistrict),
+      District: str_(payload.District),
+      Province: str_(payload.Province),
+      PostalCode: sanitizeDigits_(payload.PostalCode || '', 5),
+      FatherName: str_(payload.FatherName),
+      FatherID: sanitizeDigits_(payload.FatherID || '', 13),
+      FatherOccupation: str_(payload.FatherOccupation),
+      FatherPhone: str_(payload.FatherPhone),
+      MotherName: str_(payload.MotherName),
+      MotherID: sanitizeDigits_(payload.MotherID || '', 13),
+      MotherOccupation: str_(payload.MotherOccupation),
+      MotherPhone: str_(payload.MotherPhone),
+      GuardianRelation: str_(payload.GuardianRelation),
+      GuardianName: str_(payload.GuardianName),
+      GuardianID: sanitizeDigits_(payload.GuardianID || '', 13),
+      GuardianOccupation: str_(payload.GuardianOccupation),
+      GuardianPhone: str_(payload.GuardianPhone),
+      SubmittedAt_S2: now,
+      Status_S2: 'รอตรวจสอบ',
+      UpdatedAt: now,
+    });
+    writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, updated);
+    return { ok: true, data: normalizeStudentOut_(updated) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleSubmitStep3_(payload) {
+  var cfg = getConfigFlags_();
+  if (!cfg.IS_OPEN_STEP3) {
+    return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับส่งเอกสารเพิ่มเติม (ขั้นที่ 3) แล้ว' };
+  }
+
+  var id = sanitizeDigits_(payload.NationalID || '', 13);
+  if (!isValidThaiId_(id)) {
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+    var rowIdx = findRowIndexById_(sheet, id);
+    if (rowIdx < 0) {
+      return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลการสมัครในระบบ' };
+    }
+    var current = rowToObject_(sheet, STUDENT_HEADERS, rowIdx);
+    if (current.Status_S1 !== 'ผ่านการตรวจสอบ') {
+      return { ok: false, error: 'STEP1_REQUIRED', message: 'ต้องผ่านการตรวจสอบเอกสารขั้นที่ 1 ก่อน' };
+    }
+    if (current.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
+      return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
+    }
+
+    var pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta);
+    var houseUrl = maybeUploadFile_(id, 'HouseReg', payload.HouseRegMeta);
+    var idCardUrl = maybeUploadFile_(id, 'IDCard', payload.IDCardMeta);
+    var otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta);
+
+    var now = new Date().toISOString();
+    var updated = mergeObjects_(current, {
+      PorPor1FullURL: pp1Url || current.PorPor1FullURL || '',
+      HouseRegURL: houseUrl || current.HouseRegURL || '',
+      IDCardURL: idCardUrl || current.IDCardURL || '',
+      OtherDocURL: otherUrl || current.OtherDocURL || '',
+      SubmittedAt_S3: now,
+      Status_S3: 'รอตรวจสอบ',
+      UpdatedAt: now,
+    });
+    writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, updated);
+    return { ok: true, data: normalizeStudentOut_(updated) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ==================== ADMIN ACTIONS ==================== */
+
+function handleAdminLogin_(payload) {
+  var username = str_(payload.username).toLowerCase();
+  var password = String(payload.password || '');
+  var cache = CacheService.getScriptCache();
+  var failKey = 'fail_' + (username || 'anon');
+  var failCount = Number(cache.get(failKey) || 0);
+
+  if (failCount >= MAX_LOGIN_ATTEMPTS) {
+    return {
+      ok: false,
+      error: 'RATE_LIMITED',
+      message: 'กรอกรหัสผ่านผิดเกิน 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว (RATE_LIMITED)',
+    };
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var adminSheet = ensureSheet_(ss, SHEET_NAMES.ADMINS, ADMIN_HEADERS);
+  var rows = adminSheet.getDataRange().getValues();
+  var matched = null;
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]).trim().toLowerCase() === username) {
+      matched = { username: String(rows[i][0]), salt: String(rows[i][1]), hash: String(rows[i][2]) };
+      break;
+    }
+  }
+
+  if (!matched || sha256Hex_(matched.salt + ':' + password) !== matched.hash) {
+    var nextFail = failCount + 1;
+    cache.put(failKey, String(nextFail), LOCKOUT_TTL_SECONDS);
+    if (nextFail >= MAX_LOGIN_ATTEMPTS) {
+      return {
+        ok: false,
+        error: 'RATE_LIMITED',
+        message: 'กรอกรหัสผ่านผิดครบ 5 ครั้ง ระบบระงับการเข้าสู่ระบบชั่วคราว 15 นาที (RATE_LIMITED)',
+      };
+    }
+    return {
+      ok: false,
+      error: 'INVALID_CREDENTIALS',
+      message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (เหลือโอกาส ' + (MAX_LOGIN_ATTEMPTS - nextFail) + ' ครั้ง)',
+    };
+  }
+
+  cache.remove(failKey);
+  var token = 'kw-' + Utilities.getUuid().replace(/-/g, '');
+  cache.put('tok_' + token, matched.username, TOKEN_TTL_SECONDS);
+  appendLog_(matched.username, 'adminLogin', '-', 'เข้าสู่ระบบจัดการรับสมัครสำเร็จ');
+  return { ok: true, data: { token: token, username: matched.username } };
+}
+
+function handleAdminLogout_(token) {
+  var user = verifyAdminToken_(token);
+  if (user) {
+    CacheService.getScriptCache().remove('tok_' + token);
+    appendLog_(user, 'adminLogout', '-', 'ออกจากระบบ');
+  }
+  return { ok: true, data: null };
+}
+
+function handleAdminGetAll_(token) {
+  var user = verifyAdminToken_(token);
+  if (!user) {
+    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var studentSheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+  var logSheet = ensureSheet_(ss, SHEET_NAMES.LOGS, LOG_HEADERS);
+
+  var students = sheetToObjects_(studentSheet, STUDENT_HEADERS).map(normalizeStudentOut_);
+  var logs = sheetToObjects_(logSheet, LOG_HEADERS).reverse();
+  var config = getConfigFlags_();
+
+  return { ok: true, data: { students: students, logs: logs, config: config } };
+}
+
+function handleAdminUpdateStudent_(token, payload) {
+  var user = verifyAdminToken_(token);
+  if (!user) {
+    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
+  }
+
+  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var partial = payload.partial || {};
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+    var rowIdx = findRowIndexById_(sheet, id);
+    if (rowIdx < 0) {
+      return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลผู้สมัครนี้' };
+    }
+
+    var current = rowToObject_(sheet, STUDENT_HEADERS, rowIdx);
+    var changes = [];
+
+    EDITABLE_BY_ADMIN.forEach(function (field) {
+      if (partial[field] === undefined) return;
+      var newVal = str_(partial[field]);
+      if (field.indexOf('Status_') === 0 && VALID_STEP_STATUSES.indexOf(newVal) === -1) return;
+      if (field === 'AdmissionResult' && VALID_ADMISSION_RESULTS.indexOf(newVal) === -1) return;
+
+      var oldVal = str_(current[field]);
+      if (oldVal !== newVal) {
+        changes.push(field + ': ' + (oldVal || '(ว่าง)') + ' → ' + (newVal || '(ว่าง)'));
+        current[field] = newVal;
+      }
+    });
+
+    current.UpdatedAt = new Date().toISOString();
+    writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, current);
+
+    if (changes.length > 0) {
+      appendLog_(user, 'adminUpdateStudent', id, changes.join(', '));
+    }
+
+    return { ok: true, data: normalizeStudentOut_(current) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleAdminImportResults_(token, payload) {
+  var user = verifyAdminToken_(token);
+  if (!user) {
+    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
+  }
+
+  var rows = Array.isArray(payload.rows) ? payload.rows : [];
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+    var now = new Date().toISOString();
+    var updatedCount = 0;
+    var updatedIds = [];
+
+    rows.forEach(function (r) {
+      var id = sanitizeDigits_(r.NationalID || '', 13);
+      var res = str_(r.AdmissionResult);
+      if (!isValidThaiId_(id) || VALID_ADMISSION_RESULTS.indexOf(res) === -1) return;
+      var rowIdx = findRowIndexById_(sheet, id);
+      if (rowIdx < 0) return;
+
+      var current = rowToObject_(sheet, STUDENT_HEADERS, rowIdx);
+      current.AdmissionResult = res;
+      current.AssignedTrack = str_(r.AssignedTrack);
+      current.AssignedRoom = str_(r.AssignedRoom);
+      current.ReserveRank = str_(r.ReserveRank);
+      current.ConfirmDeadline = str_(r.ConfirmDeadline);
+      current.UpdatedAt = now;
+      writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, current);
+      updatedCount++;
+      updatedIds.push(id);
+    });
+
+    if (updatedCount > 0) {
+      appendLog_(
+        user,
+        'adminImportResults',
+        updatedIds.join(', '),
+        'นำเข้าผลการคัดเลือกจำนวน ' + updatedCount + ' รายการ'
+      );
+    }
+
+    return {
+      ok: true,
+      data: {
+        updatedCount: updatedCount,
+        skippedCount: rows.length - updatedCount,
+      },
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleAdminUpdateConfig_(token, payload) {
+  var user = verifyAdminToken_(token);
+  if (!user) {
+    return { ok: false, error: 'UNAUTHORIZED', message: 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่' };
+  }
+  var key = str_(payload.key);
+  var value = payload.value ? 'true' : 'false';
+  var allowed = ['IS_OPEN_STEP1', 'IS_OPEN_STEP2', 'IS_OPEN_STEP3', 'IS_OPEN_RESULT'];
+  if (allowed.indexOf(key) === -1) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'คีย์การตั้งค่าไม่ถูกต้อง' };
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
+  var data = sheet.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]).trim() === key) {
+      sheet.getRange(i + 1, 2).setValue(value);
+      appendLog_(user, 'adminUpdateConfig', '-', key + ' → ' + value);
+      return { ok: true, data: getConfigFlags_() };
+    }
+  }
+  return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบคีย์การตั้งค่าในชีต Config' };
+}
+
+/* ==================== HELPERS ==================== */
+
+function verifyAdminToken_(token) {
+  if (!token) return null;
+  return CacheService.getScriptCache().get('tok_' + token);
+}
+
+function getConfigFlags_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  var flags = {
+    IS_OPEN_STEP1: true,
+    IS_OPEN_STEP2: true,
+    IS_OPEN_STEP3: true,
+    IS_OPEN_RESULT: true,
+  };
+  for (var i = 1; i < rows.length; i++) {
+    var k = String(rows[i][0]).trim();
+    if (flags[k] !== undefined) {
+      flags[k] = String(rows[i][1]).toLowerCase() === 'true';
+    }
+  }
+  return flags;
+}
+
+function appendLog_(adminUser, action, targetId, summary) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_NAMES.LOGS, LOG_HEADERS);
+  sheet.appendRow([new Date().toISOString(), adminUser, action, targetId, summary]);
+}
+
+function getOrCreateRootFolderId_() {
+  var props = PropertiesService.getScriptProperties();
+  var savedId = props.getProperty('UPLOAD_FOLDER_ID');
+  if (savedId) {
+    try {
+      DriveApp.getFolderById(savedId);
+      return savedId;
+    } catch (e) {
+      // โฟลเดอร์ถูกลบ สร้างใหม่
+    }
+  }
+  var iter = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);
+  var folder = iter.hasNext() ? iter.next() : DriveApp.createFolder(DRIVE_FOLDER_NAME);
+  props.setProperty('UPLOAD_FOLDER_ID', folder.getId());
+  return folder.getId();
+}
+
+function maybeUploadFile_(nationalId, label, meta) {
+  if (!meta || !meta.dataUrl || String(meta.dataUrl).indexOf('data:') !== 0) {
+    return '';
+  }
+  var parts = String(meta.dataUrl).split(',');
+  if (parts.length !== 2) return '';
+  var mimeMatch = parts[0].match(/data:([^;]+);base64/);
+  var mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  var ext = mimeType.indexOf('pdf') >= 0 ? '.pdf' : '.jpg';
+  var bytes = Utilities.base64Decode(parts[1]);
+  var blob = Utilities.newBlob(bytes, mimeType, nationalId + '_' + label + '_' + Date.now() + ext);
+
+  var rootFolder = DriveApp.getFolderById(getOrCreateRootFolderId_());
+  var subIter = rootFolder.getFoldersByName(nationalId);
+  var studentFolder = subIter.hasNext() ? subIter.next() : rootFolder.createFolder(nationalId);
+  var file = studentFolder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return file.getUrl();
+}
+
+function ensureSheet_(ss, name, headers) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function findRowIndexById_(sheet, nationalId) {
+  var idColIdx = STUDENT_HEADERS.indexOf('NationalID') + 1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return -1;
+  var vals = sheet.getRange(2, idColIdx, lastRow - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0]).replace(/\D/g, '') === nationalId) {
+      return i + 2;
+    }
+  }
+  return -1;
+}
+
+function findStudentById_(nationalId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+  var idx = findRowIndexById_(sheet, nationalId);
+  if (idx < 0) return null;
+  return normalizeStudentOut_(rowToObject_(sheet, STUDENT_HEADERS, idx));
+}
+
+function getExistingIdsMap_(sheet) {
+  var map = {};
+  var idColIdx = STUDENT_HEADERS.indexOf('NationalID') + 1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return map;
+  var vals = sheet.getRange(2, idColIdx, lastRow - 1, 1).getValues();
+  vals.forEach(function (r) {
+    var k = String(r[0]).replace(/\D/g, '');
+    if (k) map[k] = true;
+  });
+  return map;
+}
+
+function rowToObject_(sheet, headers, rowIdx) {
+  var vals = sheet.getRange(rowIdx, 1, 1, headers.length).getValues()[0];
+  var obj = {};
+  for (var i = 0; i < headers.length; i++) {
+    obj[headers[i]] = vals[i] === undefined || vals[i] === null ? '' : String(vals[i]);
+  }
+  return obj;
+}
+
+function sheetToObjects_(sheet, headers) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var rows = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  return rows.map(function (r) {
+    var obj = {};
+    for (var i = 0; i < headers.length; i++) {
+      obj[headers[i]] = r[i] === undefined || r[i] === null ? '' : String(r[i]);
+    }
+    return obj;
+  });
+}
+
+function appendObjectAsRow_(sheet, headers, obj) {
+  var row = headers.map(function (h) {
+    return obj[h] !== undefined && obj[h] !== null ? "'" + String(obj[h]) : '';
+  });
+  sheet.appendRow(row);
+}
+
+function writeObjectToRow_(sheet, headers, rowIdx, obj) {
+  var row = headers.map(function (h) {
+    return obj[h] !== undefined && obj[h] !== null ? "'" + String(obj[h]) : '';
+  });
+  sheet.getRange(rowIdx, 1, 1, headers.length).setValues([row]);
+}
+
+function normalizeStudentOut_(obj) {
+  return mergeObjects_(obj, {
+    ConsentPDPA: String(obj.ConsentPDPA).toLowerCase() === 'true',
+    ConsentSensitive: String(obj.ConsentSensitive).toLowerCase() === 'true',
+  });
+}
+
+function mergeObjects_(base, patch) {
+  var out = {};
+  Object.keys(base).forEach(function (k) { out[k] = base[k]; });
+  Object.keys(patch).forEach(function (k) { out[k] = patch[k]; });
+  return out;
+}
+
+function sanitizeDigits_(val, maxLen) {
+  return String(val || '').replace(/\D/g, '').slice(0, maxLen || 13);
+}
+
+function str_(val) {
+  return val === undefined || val === null ? '' : String(val).trim();
+}
+
+function isValidThaiId_(id) {
+  var digits = sanitizeDigits_(id, 13);
+  if (digits.length !== 13) return false;
+  // อนุญาตเฉพาะเลข Seed 3 ตัวไว้ทดสอบ (ลบบรรทัดนี้ออกเมื่อใช้งานจริง)
+  var seedIds = ['1100400123456', '1100400999999', '1100400888888'];
+  if (seedIds.indexOf(digits) >= 0) return true;
+  var sum = 0;
+  for (var i = 0; i < 12; i++) {
+    sum += Number(digits[i]) * (13 - i);
+  }
+  var check = (11 - (sum % 11)) % 10;
+  return check === Number(digits[12]);
+}
+
+function maskNamePDPA_(prefix, first, last) {
+  var maskWord = function (w, keep) {
+    var chars = Array.from(String(w || '').trim());
+    if (!chars.length) return '';
+    if (chars.length <= keep) return chars[0] + '***';
+    return chars.slice(0, keep).join('') + '*'.repeat(Math.min(4, Math.max(3, chars.length - keep)));
+  };
+  return [str_(prefix), maskWord(first, 1), maskWord(last, 2)].filter(Boolean).join(' ');
+}
+
+function sha256Hex_(input) {
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input, Utilities.Charset.UTF_8);
+  return raw.map(function (b) {
+    var v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}

@@ -1,4 +1,4 @@
-export const USE_MOCK_DATA = true;
+export { USE_MOCK_DATA } from './config';
 
 export const SEED_TEST_IDS = [
   '1100400123456',
