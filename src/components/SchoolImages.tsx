@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { GraduationCap } from 'lucide-react';
 
-export const SCHOOL_EMBLEM_SRC = '/src/assets/images/school_emblem_kanu_1798105853276.jpg';
-export const SCHOOL_CAMPUS_SRC = '/src/assets/images/school_campus_banner_1798105854992.jpg';
+import schoolEmblemImg from '../assets/images/school_emblem_kanu_1798105853276.jpg';
+import schoolCampusImg from '../assets/images/school_campus_banner_1798105854992.jpg';
+
+export const SCHOOL_EMBLEM_SRC = schoolEmblemImg;
+export const SCHOOL_CAMPUS_SRC = schoolCampusImg;
 
 export const SchoolEmblem: React.FC<{ className?: string }> = ({ className = 'w-10 h-10' }) => {
   const [failed, setFailed] = useState(false);
