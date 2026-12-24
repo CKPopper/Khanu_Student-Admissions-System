@@ -283,9 +283,27 @@ export function parseResultsCSV(
   return { rows };
 }
 
+const MAX_PDF_BYTES = 4 * 1024 * 1024; // 4 MB (สอดคล้องกับเพดานฝั่ง Google Apps Script)
+const MAX_DECODED_IMAGE_BYTES = 4.5 * 1024 * 1024;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ได้'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function estimateBase64Bytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  return Math.round((base64.length * 3) / 4);
+}
+
 /**
- * Simulates client-side image compression via HTML5 Canvas.
- * For PDF files, returns a labeled placeholder meta without failing.
+ * Compresses images client-side via HTML5 Canvas.
+ * Reads real PDF files (up to 4 MB) as Data URLs so Google Apps Script uploads them to Google Drive.
  */
 export async function compressImageWithCanvas(
   file: File,
@@ -298,12 +316,20 @@ export async function compressImageWithCanvas(
   compressedSizeKB: number;
 }> {
   const originalSizeKB = Math.max(1, Math.round(file.size / 1024));
+  const isPdf =
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
   if (!file.type.startsWith('image/')) {
-    // Non-image (e.g. PDF): read as simulated reference dataURL label
+    if (!isPdf) {
+      throw new Error('รองรับเฉพาะไฟล์รูปภาพ (JPG/PNG) และไฟล์ PDF เท่านั้น');
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      throw new Error('ขนาดไฟล์ใหญ่เกิน 4 MB กรุณาย่อไฟล์ก่อนอัปโหลด');
+    }
+    const dataUrl = await readFileAsDataUrl(file);
     return {
       fileName: file.name,
-      dataUrl: `mock-doc://pdf/${encodeURIComponent(file.name)}`,
+      dataUrl,
       originalSizeKB,
       compressedSizeKB: originalSizeKB,
     };
@@ -336,7 +362,11 @@ export async function compressImageWithCanvas(
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        const compressedBytes = Math.round((dataUrl.length * 3) / 4);
+        const compressedBytes = estimateBase64Bytes(dataUrl);
+        if (compressedBytes > MAX_DECODED_IMAGE_BYTES) {
+          reject(new Error('ขนาดไฟล์หลังบีบอัดยังใหญ่เกิน 4.5 MB กรุณาลดความละเอียดรูปภาพ'));
+          return;
+        }
         const compressedSizeKB = Math.max(1, Math.round(compressedBytes / 1024));
         resolve({
           fileName: file.name,

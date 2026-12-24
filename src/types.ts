@@ -137,7 +137,8 @@ export type ApiErrorCode =
   | 'RATE_LIMITED'
   | 'INVALID_CREDENTIALS'
   | 'UNAUTHORIZED'
-  | 'VALIDATION_ERROR';
+  | 'VALIDATION_ERROR'
+  | 'SERVER_BUSY';
 
 export interface ApiResult<T> {
   ok: boolean;

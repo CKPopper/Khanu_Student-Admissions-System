@@ -319,18 +319,32 @@ function handleSubmitStep1_(payload) {
     return { ok: false, error: 'VALIDATION_ERROR', message: 'กรุณาติ๊กยินยอมนโยบาย PDPA ก่อนส่งใบสมัคร' };
   }
 
+  // 1) อัปโหลดไฟล์เข้า Google Drive นอก LockService เพื่อไม่ให้บล็อกผู้สมัครคนอื่น
+  var photoUrl = '';
+  var docUrl = '';
+  var specialUrl = '';
+  try {
+    photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
+    docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
+    specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
+  } catch (uploadErr) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
+  }
+
+  // 2) ล็อกเฉพาะช่วงสั้น ๆ (~0.2–0.4 วิ) สำหรับอ่าน/เขียนแถวใน Google Sheets เท่านั้น
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(25000)) {
+    return {
+      ok: false,
+      error: 'SERVER_BUSY',
+      message: 'ขณะนี้มีผู้ใช้งานส่งข้อมูลพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วกดส่งอีกครั้ง',
+    };
+  }
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
     var now = new Date().toISOString();
     var existingRow = findRowIndexById_(sheet, id);
-
-    // Upload files to Google Drive if base64 dataUrl provided
-    var photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
-    var docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
-    var specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
 
     if (existingRow > 0) {
       var current = rowToObject_(sheet, STUDENT_HEADERS, existingRow);
@@ -356,12 +370,13 @@ function handleSubmitStep1_(payload) {
         UpdatedAt: now,
       });
       writeObjectToRow_(sheet, STUDENT_HEADERS, existingRow, updated);
+      SpreadsheetApp.flush();
       return { ok: true, data: normalizeStudentOut_(updated) };
     }
 
-    var nextNum = Math.max(101, sheet.getLastRow() + 100);
+    var appNo = nextApplicationNo_(sheet);
     var newObj = {
-      ApplicationNo: 'KW69-' + String(nextNum).padStart(5, '0'),
+      ApplicationNo: appNo,
       NationalID: id,
       Prefix: str_(payload.Prefix),
       FirstName: str_(payload.FirstName),
@@ -388,6 +403,7 @@ function handleSubmitStep1_(payload) {
       UpdatedAt: now,
     };
     appendObjectAsRow_(sheet, STUDENT_HEADERS, newObj);
+    SpreadsheetApp.flush();
     return { ok: true, data: normalizeStudentOut_(newObj) };
   } finally {
     lock.releaseLock();
@@ -406,7 +422,13 @@ function handleSubmitStep2_(payload) {
   }
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(25000)) {
+    return {
+      ok: false,
+      error: 'SERVER_BUSY',
+      message: 'ขณะนี้มีผู้ใช้งานส่งข้อมูลพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วกดส่งอีกครั้ง',
+    };
+  }
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
@@ -455,6 +477,7 @@ function handleSubmitStep2_(payload) {
       UpdatedAt: now,
     });
     writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, updated);
+    SpreadsheetApp.flush();
     return { ok: true, data: normalizeStudentOut_(updated) };
   } finally {
     lock.releaseLock();
@@ -472,8 +495,41 @@ function handleSubmitStep3_(payload) {
     return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
   }
 
+  // 1) ตรวจสอบสิทธิ์เบื้องต้นแบบ Read-only ก่อนอัปโหลดไฟล์ (ไม่ถือ Lock)
+  var preCheck = findStudentById_(id);
+  if (!preCheck) {
+    return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลการสมัครในระบบ' };
+  }
+  if (preCheck.Status_S1 !== 'ผ่านการตรวจสอบ') {
+    return { ok: false, error: 'STEP1_REQUIRED', message: 'ต้องผ่านการตรวจสอบเอกสารขั้นที่ 1 ก่อน' };
+  }
+  if (preCheck.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
+    return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
+  }
+
+  // 2) อัปโหลดไฟล์เข้า Google Drive นอก LockService เพื่อไม่ให้บล็อกคิวคนอื่น
+  var pp1Url = '';
+  var houseUrl = '';
+  var idCardUrl = '';
+  var otherUrl = '';
+  try {
+    pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta);
+    houseUrl = maybeUploadFile_(id, 'HouseReg', payload.HouseRegMeta);
+    idCardUrl = maybeUploadFile_(id, 'IDCard', payload.IDCardMeta);
+    otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta);
+  } catch (uploadErr) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
+  }
+
+  // 3) ล็อกเฉพาะช่วงสั้น ๆ เพื่อบันทึก URL ลง Google Sheets อย่างปลอดภัย
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(25000)) {
+    return {
+      ok: false,
+      error: 'SERVER_BUSY',
+      message: 'ขณะนี้มีผู้ใช้งานส่งข้อมูลพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วกดส่งอีกครั้ง',
+    };
+  }
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
@@ -489,11 +545,6 @@ function handleSubmitStep3_(payload) {
       return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
     }
 
-    var pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta);
-    var houseUrl = maybeUploadFile_(id, 'HouseReg', payload.HouseRegMeta);
-    var idCardUrl = maybeUploadFile_(id, 'IDCard', payload.IDCardMeta);
-    var otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta);
-
     var now = new Date().toISOString();
     var updated = mergeObjects_(current, {
       PorPor1FullURL: pp1Url || current.PorPor1FullURL || '',
@@ -505,6 +556,7 @@ function handleSubmitStep3_(payload) {
       UpdatedAt: now,
     });
     writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, updated);
+    SpreadsheetApp.flush();
     return { ok: true, data: normalizeStudentOut_(updated) };
   } finally {
     lock.releaseLock();
@@ -599,7 +651,9 @@ function handleAdminUpdateStudent_(token, payload) {
   var partial = payload.partial || {};
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
+  }
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
@@ -630,6 +684,7 @@ function handleAdminUpdateStudent_(token, payload) {
     if (changes.length > 0) {
       appendLog_(user, 'adminUpdateStudent', id, changes.join(', '));
     }
+    SpreadsheetApp.flush();
 
     return { ok: true, data: normalizeStudentOut_(current) };
   } finally {
@@ -645,7 +700,9 @@ function handleAdminImportResults_(token, payload) {
 
   var rows = Array.isArray(payload.rows) ? payload.rows : [];
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
+  }
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
@@ -680,6 +737,7 @@ function handleAdminImportResults_(token, payload) {
         'นำเข้าผลการคัดเลือกจำนวน ' + updatedCount + ' รายการ'
       );
     }
+    SpreadsheetApp.flush();
 
     return {
       ok: true,
@@ -711,7 +769,9 @@ function handleAdminUpdateConfig_(token, payload) {
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === key) {
       sheet.getRange(i + 1, 2).setValue(value);
+      CacheService.getScriptCache().remove('cfg_flags_v1');
       appendLog_(user, 'adminUpdateConfig', '-', key + ' → ' + value);
+      SpreadsheetApp.flush();
       return { ok: true, data: getConfigFlags_() };
     }
   }
@@ -725,7 +785,25 @@ function verifyAdminToken_(token) {
   return CacheService.getScriptCache().get('tok_' + token);
 }
 
+function nextApplicationNo_(sheet) {
+  var props = PropertiesService.getScriptProperties();
+  var saved = Number(props.getProperty('APP_NO_COUNTER') || 0);
+  var floorFromSheet = Math.max(100, sheet.getLastRow() + 99);
+  var next = Math.max(saved, floorFromSheet) + 1;
+  props.setProperty('APP_NO_COUNTER', String(next));
+  return 'KW69-' + String(next).padStart(5, '0');
+}
+
 function getConfigFlags_() {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get('cfg_flags_v1');
+  if (cached) {
+    try {
+      return JSON.parse(cached);
+    } catch (e) {
+      // อ่านจาก Sheet ใหม่ถ้า cache เสียหาย
+    }
+  }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
   var rows = sheet.getDataRange().getValues();
@@ -741,6 +819,7 @@ function getConfigFlags_() {
       flags[k] = String(rows[i][1]).toLowerCase() === 'true';
     }
   }
+  cache.put('cfg_flags_v1', JSON.stringify(flags), 30);
   return flags;
 }
 
@@ -777,6 +856,9 @@ function maybeUploadFile_(nationalId, label, meta) {
   var mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
   var ext = mimeType.indexOf('pdf') >= 0 ? '.pdf' : '.jpg';
   var bytes = Utilities.base64Decode(parts[1]);
+  if (bytes.length > 4.5 * 1024 * 1024) {
+    throw new Error('ไฟล์ ' + label + ' มีขนาดใหญ่เกิน 4 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
+  }
   var blob = Utilities.newBlob(bytes, mimeType, nationalId + '_' + label + '_' + Date.now() + ext);
 
   var rootFolder = DriveApp.getFolderById(getOrCreateRootFolderId_());
