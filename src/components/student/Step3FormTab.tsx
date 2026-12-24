@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileImage,
   Loader2,
   Lock,
@@ -10,11 +14,13 @@ import {
   Upload,
 } from 'lucide-react';
 import { useMockStore } from '../../mockStore';
-import { ApiErrorCode, StudentRecord, UploadedFileMeta, USE_MOCK_DATA } from '../../types';
+import { ApiErrorCode, StudentRecord, UploadedFileMeta } from '../../types';
 import {
   compressImageWithCanvas,
+  formatBirthDateBEInput,
   formatThaiID,
   isValidThaiIDForApp,
+  normalizeBirthDateToBE,
   sanitizeDigits,
 } from '../../utils';
 import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
@@ -22,15 +28,19 @@ import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
 export const Step3FormTab: React.FC = () => {
   const {
     configFlags,
-    checkStatus,
-    getStudentById,
+    verifyStudentAccess,
     submitStep3,
     prefillNationalId,
     setPrefillNationalId,
+    prefillBirthDateBE,
+    setPrefillBirthDateBE,
     jumpToStudentTabWithId,
   } = useMockStore();
 
   const [lookupId, setLookupId] = useState(prefillNationalId || '');
+  const [birthDateBE, setBirthDateBE] = useState(prefillBirthDateBE || '');
+  const [showDob, setShowDob] = useState(false);
+  const [verifiedDobBE, setVerifiedDobBE] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [gateError, setGateError] = useState<{ code: ApiErrorCode; message: string } | null>(null);
   const [unlockedStudent, setUnlockedStudent] = useState<StudentRecord | null>(null);
@@ -45,132 +55,53 @@ export const Step3FormTab: React.FC = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [savedRecord, setSavedRecord] = useState<StudentRecord | null>(null);
 
-  const verifyEligibility = (targetId: string) => {
+  const verifyEligibility = (targetId: string, targetDobBE: string) => {
     setVerifying(true);
     setGateError(null);
     setSavedRecord(null);
     setSubmitError(null);
 
     const clean = sanitizeDigits(targetId, 13);
+    const normalizedDob = normalizeBirthDateToBE(targetDobBE);
+
     void (async () => {
       if (!isValidThaiIDForApp(clean)) {
         setVerifying(false);
         setUnlockedStudent(null);
+        setVerifiedDobBE('');
         setGateError({
           code: 'INVALID_ID',
-          message: 'เลขประจำตัวประชาชนไม่ถูกต้องตามสูตร Checksum 13 หลัก',
+          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก',
         });
         return;
       }
 
-      let record: StudentRecord | undefined;
-      if (USE_MOCK_DATA) {
-        record = getStudentById(clean);
-      } else {
-        const res = await checkStatus(clean);
-        if (!res.ok || !res.data) {
-          setVerifying(false);
-          setUnlockedStudent(null);
-          setGateError({
-            code: res.error || 'NOT_FOUND',
-            message: res.message || 'ไม่พบข้อมูลการสมัครขั้นที่ 1 ในระบบ',
-          });
-          return;
-        }
-        const d = res.data;
-        record = {
-          NationalID: d.NationalID,
-          ApplicationNo: d.ApplicationNo,
-          Prefix: d.Prefix,
-          FirstName: d.MaskedName,
-          LastName: '',
-          BirthDate: '',
-          Gender: '',
-          Level: d.Level,
-          ApplyType: d.ApplyType,
-          TrackChoice: d.TrackChoice,
-          Phone: '',
-          PrevSchool: '',
-          GPAX: '',
-          DocType: 'ปพ.1',
-          PhotoURL: '',
-          DocURL: '',
-          SpecialDocURL: '',
-          ConsentPDPA: true,
-          SubmittedAt_S1: d.SubmittedAt_S1,
-          Status_S1: d.Status_S1,
-          Remark_S1: d.Remark_S1,
-          NameEN: '',
-          Nationality: '',
-          Religion: '',
-          BloodGroup: '',
-          MedicalAllergy: '',
-          ConsentSensitive: false,
-          HouseNo: '',
-          Moo: '',
-          Road: '',
-          SubDistrict: '',
-          District: '',
-          Province: '',
-          PostalCode: '',
-          FatherName: '',
-          FatherID: '',
-          FatherOccupation: '',
-          FatherPhone: '',
-          MotherName: '',
-          MotherID: '',
-          MotherOccupation: '',
-          MotherPhone: '',
-          GuardianRelation: '',
-          GuardianName: '',
-          GuardianID: '',
-          GuardianOccupation: '',
-          GuardianPhone: '',
-          SubmittedAt_S2: '',
-          Status_S2: d.Status_S2,
-          Remark_S2: d.Remark_S2,
-          PorPor1FullURL: '',
-          HouseRegURL: '',
-          IDCardURL: '',
-          OtherDocURL: '',
-          SubmittedAt_S3: '',
-          Status_S3: d.Status_S3,
-          Remark_S3: d.Remark_S3,
-          AdmissionResult: d.AdmissionResult || 'รอประกาศผล',
-          AssignedTrack: d.AssignedTrack || '',
-          AssignedRoom: d.AssignedRoom || '',
-          ReserveRank: d.ReserveRank || '',
-          ConfirmDeadline: d.ConfirmDeadline || '',
-          UpdatedAt: d.UpdatedAt,
-        };
+      if (!normalizedDob) {
+        setVerifying(false);
+        setUnlockedStudent(null);
+        setVerifiedDobBE('');
+        setGateError({
+          code: 'INVALID_DOB',
+          message: 'กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ให้ครบถ้วน เช่น 14/05/2554',
+        });
+        return;
       }
 
+      const res = await verifyStudentAccess(clean, normalizedDob);
       setVerifying(false);
-      if (!record) {
+
+      if (!res.ok || !res.data) {
         setUnlockedStudent(null);
+        setVerifiedDobBE('');
         setGateError({
-          code: 'NOT_FOUND',
-          message: 'ไม่พบข้อมูลการสมัครขั้นที่ 1 สำหรับเลขประจำตัวประชาชนนี้',
+          code: res.error || 'NOT_FOUND',
+          message: res.message || 'ไม่สามารถยืนยันตัวตนได้ กรุณาตรวจสอบข้อมูลอีกครั้ง',
         });
         return;
       }
-      if (record.Status_S1 !== 'ผ่านการตรวจสอบ') {
-        setUnlockedStudent(null);
-        setGateError({
-          code: 'STEP1_REQUIRED',
-          message: `ยังไม่ผ่านการตรวจสอบเอกสารขั้นที่ 1 (สถานะปัจจุบัน: ${record.Status_S1})`,
-        });
-        return;
-      }
-      if (record.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
-        setUnlockedStudent(null);
-        setGateError({
-          code: 'NOT_ADMITTED',
-          message: `ไม่สามารถเข้าใช้งานขั้นที่ 3 ได้ เนื่องจากผลคัดเลือกคือ "${record.AdmissionResult}" (เปิดเฉพาะตัวจริงเท่านั้น)`,
-        });
-        return;
-      }
-      setUnlockedStudent(record);
+
+      setUnlockedStudent(res.data);
+      setVerifiedDobBE(normalizedDob);
       setPorPor1FullMeta(undefined);
       setHouseRegMeta(undefined);
       setIdCardMeta(undefined);
@@ -179,21 +110,29 @@ export const Step3FormTab: React.FC = () => {
   };
 
   useEffect(() => {
-    if (prefillNationalId) {
-      setLookupId(prefillNationalId);
-      setPrefillNationalId('');
-      if (configFlags.IS_OPEN_STEP3) {
-        verifyEligibility(prefillNationalId);
+    if (prefillNationalId || prefillBirthDateBE) {
+      const nextId = prefillNationalId || lookupId;
+      const nextDob = prefillBirthDateBE || birthDateBE;
+      if (prefillNationalId) {
+        setLookupId(prefillNationalId);
+        setPrefillNationalId('');
+      }
+      if (prefillBirthDateBE) {
+        setBirthDateBE(prefillBirthDateBE);
+        setPrefillBirthDateBE('');
+      }
+      if (nextId && nextDob && configFlags.IS_OPEN_STEP3) {
+        verifyEligibility(nextId, nextDob);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefillNationalId]);
+  }, [prefillNationalId, prefillBirthDateBE]);
 
   const handlePickFile = async (
     slot: 'pp1' | 'house' | 'idcard' | 'other',
     file: File | undefined
   ) => {
-    if (!file) return;
+    if (!file || unlockedStudent?.Status_S3 === 'ผ่านการตรวจสอบ') return;
     setBusySlot(slot);
     setSubmitError(null);
     try {
@@ -215,7 +154,11 @@ export const Step3FormTab: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!unlockedStudent) return;
+    if (!unlockedStudent || !verifiedDobBE) return;
+    if (unlockedStudent.Status_S3 === 'ผ่านการตรวจสอบ') {
+      setSubmitError('เอกสารขั้นที่ 3 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขเพิ่มเติมได้');
+      return;
+    }
 
     const hasAnyNewFile = Boolean(
       porPor1FullMeta || houseRegMeta || idCardMeta || otherDocMeta
@@ -236,6 +179,7 @@ export const Step3FormTab: React.FC = () => {
     setSubmitError(null);
     const res = await submitStep3({
       NationalID: unlockedStudent.NationalID,
+      BirthDateBE: verifiedDobBE,
       PorPor1FullMeta: porPor1FullMeta,
       HouseRegMeta: houseRegMeta,
       IDCardMeta: idCardMeta,
@@ -266,47 +210,119 @@ export const Step3FormTab: React.FC = () => {
           ปิดรับส่งหลักฐานเอกสารเพิ่มเติม (ขั้นที่ 3) แล้ว
         </h2>
         <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
-          เปิดสวิตช์ <span className="font-mono text-xs text-slate-700">IS_OPEN_STEP3</span> ในแถบ Dev Control เพื่อทดสอบฟอร์มนี้
+          หากมีข้อสงสัยหรือจำเป็นต้องส่งเอกสารเพิ่มเติม กรุณาติดต่อฝ่ายรับสมัครโรงเรียนขาณุวิทยา
         </p>
       </div>
     );
   }
 
+  const activeRecord = savedRecord || unlockedStudent;
+  const isLocked = unlockedStudent?.Status_S3 === 'ผ่านการตรวจสอบ';
+  const hasSubmittedStep3 = Boolean(
+    savedRecord ||
+      (unlockedStudent &&
+        (unlockedStudent.SubmittedAt_S3 || unlockedStudent.Status_S3 !== 'ยังไม่ได้ดำเนินการ'))
+  );
+  const step2Submitted = Boolean(
+    activeRecord &&
+      (activeRecord.SubmittedAt_S2 || activeRecord.Status_S2 !== 'ยังไม่ได้ดำเนินการ')
+  );
+  const allVerified = Boolean(
+    activeRecord &&
+      activeRecord.Status_S2 === 'ผ่านการตรวจสอบ' &&
+      activeRecord.Status_S3 === 'ผ่านการตรวจสอบ'
+  );
+  const allSubmittedWaiting = Boolean(
+    activeRecord &&
+      step2Submitted &&
+      hasSubmittedStep3 &&
+      !allVerified &&
+      activeRecord.Status_S2 !== 'ต้องแก้ไขเอกสาร' &&
+      activeRecord.Status_S3 !== 'ต้องแก้ไขเอกสาร'
+  );
+  const step2Editable = Boolean(
+    activeRecord && activeRecord.Status_S2 !== 'ผ่านการตรวจสอบ'
+  );
+
   return (
     <div className="space-y-6 animate-soft-enter">
       <div>
-        <p className="text-xs font-medium text-[#9A741B] mb-1">ขั้นที่ 3 จาก 3 · submitStep3</p>
+        <p className="text-xs font-medium text-[#7C4BA6] mb-1">ขั้นที่ 3 จาก 3</p>
         <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
           ส่งหลักฐานเอกสารเพิ่มเติม
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          สามารถเว้นว่างช่องที่ไม่ต้องการเปลี่ยนได้ หากเป็นการอัปโหลดแก้ไขเฉพาะบางไฟล์
+          สามารถเว้นว่างช่องที่ไม่ต้องการเปลี่ยนได้ และแก้ไขหรืออัปโหลดไฟล์ใหม่ได้จนกว่าเจ้าหน้าที่จะตรวจสอบเสร็จสิ้น
         </p>
       </div>
 
       {/* Gatekeeper */}
       <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-        <label
-          htmlFor="step3-national-id"
-          className="block text-sm font-medium text-slate-800"
+        <div className="space-y-1">
+          <h2 className="text-sm font-medium text-slate-800">
+            ยืนยันตัวตนก่อนอัปโหลดหรือแก้ไขเอกสารเพิ่มเติม
+          </h2>
+          <p className="text-xs text-slate-500">
+            กรอกเลขประจำตัวประชาชน 13 หลัก และวัน/เดือน/ปีเกิด (พ.ศ.) ที่ใช้ตอนสมัครเรียน (เช่น 14/05/2554)
+          </p>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            verifyEligibility(lookupId, birthDateBE);
+          }}
+          className="grid grid-cols-1 md:grid-cols-[1fr_240px_auto] gap-3 items-end"
         >
-          ยืนยันสิทธิ์ด้วยเลขประจำตัวประชาชน 13 หลักก่อนอัปโหลดเอกสาร
-        </label>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <input
-            id="step3-national-id"
-            type="text"
-            inputMode="numeric"
-            maxLength={13}
-            value={lookupId}
-            onChange={(e) => setLookupId(sanitizeDigits(e.target.value, 13))}
-            placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
-            className="flex-1 h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
-          />
+          <div>
+            <label
+              htmlFor="step3-national-id"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              เลขประจำตัวประชาชน 13 หลัก
+            </label>
+            <input
+              id="step3-national-id"
+              type="text"
+              inputMode="numeric"
+              maxLength={13}
+              value={lookupId}
+              onChange={(e) => setLookupId(sanitizeDigits(e.target.value, 13))}
+              placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+              className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="step3-dob-be"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              วัน/เดือน/ปีเกิด (พ.ศ.)
+            </label>
+            <div className="relative">
+              <input
+                id="step3-dob-be"
+                type={showDob ? 'text' : 'password'}
+                inputMode="numeric"
+                maxLength={10}
+                autoComplete="off"
+                value={birthDateBE}
+                onChange={(e) => setBirthDateBE(formatBirthDateBEInput(e.target.value))}
+                placeholder="วว/ดด/ปปปป"
+                className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowDob((v) => !v)}
+                aria-label={showDob ? 'ซ่อนวันเกิด' : 'แสดงวันเกิด'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+              >
+                {showDob ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
           <button
-            type="button"
+            type="submit"
             disabled={verifying}
-            onClick={() => verifyEligibility(lookupId)}
             className="h-11 px-6 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
           >
             {verifying ? (
@@ -316,7 +332,7 @@ export const Step3FormTab: React.FC = () => {
             )}
             <span>ตรวจสอบสิทธิ์</span>
           </button>
-        </div>
+        </form>
       </section>
 
       {gateError && (
@@ -326,35 +342,55 @@ export const Step3FormTab: React.FC = () => {
         >
           <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="text-sm space-y-1">
-            <p className="font-semibold">
-              ไม่สามารถเปิดฟอร์มอัปโหลดได้{' '}
-              <span className="font-mono text-xs px-1.5 py-0.5 bg-rose-100 rounded text-rose-800">
-                {gateError.code}
-              </span>
-            </p>
+            <p className="font-semibold">ไม่สามารถเปิดฟอร์มอัปโหลดได้</p>
             <p>{gateError.message}</p>
           </div>
         </div>
       )}
 
+      {/* Save Success / All Done Banner */}
       {savedRecord && (
-        <div className="animate-soft-enter rounded-xl bg-emerald-50 border border-emerald-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-emerald-900">
-          <div className="flex items-start gap-2.5 text-sm">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold">ส่งเอกสารเพิ่มเติมขั้นที่ 3 เรียบร้อยแล้ว</p>
-              <p className="text-xs opacity-90">
-                ระบบเก็บไฟล์เดิมไว้ครบถ้วนและอัปเดตเฉพาะไฟล์ใหม่ที่แนบ สถานะเปลี่ยนเป็น &ldquo;รอตรวจสอบ&rdquo;
+        <div className="animate-soft-enter rounded-2xl bg-emerald-50 border border-emerald-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-emerald-900">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-base font-semibold">
+                {allVerified
+                  ? 'ดำเนินการและผ่านการตรวจสอบครบทุกขั้นตอนแล้ว'
+                  : allSubmittedWaiting
+                  ? 'ดำเนินการเสร็จสิ้น รอตรวจสอบจากเจ้าหน้าที่'
+                  : 'ส่งเอกสารเพิ่มเติมขั้นที่ 3 เรียบร้อยแล้ว'}
+              </p>
+              <p className="text-xs sm:text-sm opacity-90">
+                {allVerified
+                  ? 'เจ้าหน้าที่ได้ตรวจสอบข้อมูลและเอกสารของคุณครบถ้วนเรียบร้อยแล้ว'
+                  : allSubmittedWaiting
+                  ? 'ระบบบันทึกข้อมูลมอบตัวและเอกสารเพิ่มเติมของคุณครบถ้วนแล้ว สามารถกลับมาแก้ไขได้จนกว่าเจ้าหน้าที่จะตรวจสอบเสร็จสิ้น'
+                  : 'กรุณาตรวจสอบและบันทึกข้อมูลในขั้นที่ 2 ให้ครบถ้วน เพื่อให้เจ้าหน้าที่ดำเนินการตรวจสอบได้'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => jumpToStudentTabWithId('status', savedRecord.NationalID)}
-            className="px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0"
-          >
-            กลับหน้าตรวจสอบสถานะ
-          </button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {(!step2Submitted || step2Editable) && (
+              <button
+                type="button"
+                onClick={() =>
+                  jumpToStudentTabWithId('step2', savedRecord.NationalID, verifiedDobBE)
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-emerald-100/60 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-medium whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{step2Submitted ? 'กลับไปแก้ไขขั้นที่ 2' : 'ไปกรอกข้อมูลขั้นที่ 2'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => jumpToStudentTabWithId('status', savedRecord.NationalID)}
+              className="px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium whitespace-nowrap"
+            >
+              กลับหน้าตรวจสอบสถานะ
+            </button>
+          </div>
         </div>
       )}
 
@@ -379,11 +415,36 @@ export const Step3FormTab: React.FC = () => {
             </div>
           </div>
 
+          {!savedRecord && allVerified && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+              <span>ดำเนินการและผ่านการตรวจสอบครบทุกขั้นตอนแล้ว</span>
+            </div>
+          )}
+
+          {!savedRecord && allSubmittedWaiting && (
+            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+              <span>
+                <strong>ดำเนินการเสร็จสิ้น รอตรวจสอบจากเจ้าหน้าที่</strong> — หากต้องการเปลี่ยนไฟล์เอกสารสามารถอัปโหลดแทนที่และกดบันทึกแก้ไขได้ก่อนเจ้าหน้าที่ตรวจสอบเสร็จสิ้น
+              </span>
+            </div>
+          )}
+
+          {isLocked && !allVerified && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
+              <Lock className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+              <span>
+                เอกสารขั้นที่ 3 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขหรืออัปโหลดเพิ่มเติมได้
+              </span>
+            </div>
+          )}
+
           {unlockedStudent.Status_S3 === 'ต้องแก้ไขเอกสาร' && unlockedStudent.Remark_S3 && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm text-rose-800 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
               <span>
-                <strong>หมายเหตุจากครู (Remark_S3):</strong> {unlockedStudent.Remark_S3}
+                <strong>หมายเหตุจากเจ้าหน้าที่:</strong> {unlockedStudent.Remark_S3}
               </span>
             </div>
           )}
@@ -396,58 +457,79 @@ export const Step3FormTab: React.FC = () => {
 
           <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
             <Step3FileSlot
-              title="1. ปพ.1 ฉบับสมบูรณ์ (PorPor1FullURL)"
+              title="1. ปพ.1 ฉบับสมบูรณ์"
               subtitle="สำเนาระเบียนแสดงผลการเรียนด้านหน้า-หลัง (เว้นว่างได้หากส่งแก้ไขเฉพาะไฟล์อื่น)"
               existingUrl={unlockedStudent.PorPor1FullURL}
               newMeta={porPor1FullMeta}
               busy={busySlot === 'pp1'}
+              disabled={isLocked}
               onPick={(f) => void handlePickFile('pp1', f)}
               onClear={() => setPorPor1FullMeta(undefined)}
             />
             <Step3FileSlot
-              title="2. สำเนาทะเบียนบ้าน (HouseRegURL)"
+              title="2. สำเนาทะเบียนบ้าน"
               subtitle="หน้าที่มีชื่อนักเรียน บิดา มารดา พร้อมรับรองสำเนาถูกต้อง"
               existingUrl={unlockedStudent.HouseRegURL}
               newMeta={houseRegMeta}
               busy={busySlot === 'house'}
+              disabled={isLocked}
               onPick={(f) => void handlePickFile('house', f)}
               onClear={() => setHouseRegMeta(undefined)}
             />
             <Step3FileSlot
-              title="3. สำเนาบัตรประจำตัวประชาชน (IDCardURL)"
+              title="3. สำเนาบัตรประจำตัวประชาชน"
               subtitle="บัตรประจำตัวประชาชนนักเรียน (ด้านหน้า)"
               existingUrl={unlockedStudent.IDCardURL}
               newMeta={idCardMeta}
               busy={busySlot === 'idcard'}
+              disabled={isLocked}
               onPick={(f) => void handlePickFile('idcard', f)}
               onClear={() => setIdCardMeta(undefined)}
             />
             <Step3FileSlot
-              title="4. เอกสารอื่นๆ (OtherDocURL)"
+              title="4. เอกสารอื่นๆ"
               subtitle="ใบเปลี่ยนชื่อ-สกุล หรือหลักฐานเพิ่มเติม (ไม่บังคับ)"
               existingUrl={unlockedStudent.OtherDocURL}
               newMeta={otherDocMeta}
               busy={busySlot === 'other'}
+              disabled={isLocked}
               onPick={(f) => void handlePickFile('other', f)}
               onClear={() => setOtherDocMeta(undefined)}
             />
           </section>
 
-          <div className="flex justify-end">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
             <button
-              type="submit"
-              disabled={submitting || busySlot !== null}
-              className="h-12 px-8 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+              type="button"
+              onClick={() =>
+                jumpToStudentTabWithId('step2', unlockedStudent.NationalID, verifiedDobBE)
+              }
+              className="h-12 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>กำลังส่งเอกสาร...</span>
-                </>
-              ) : (
-                <span>ส่งหลักฐานเอกสารขั้นที่ 3</span>
-              )}
+              <ArrowLeft className="w-4 h-4" />
+              <span>{step2Editable ? 'กลับไปดู/แก้ไขขั้นที่ 2' : 'กลับไปดูข้อมูลขั้นที่ 2'}</span>
             </button>
+
+            {!isLocked && (
+              <button
+                type="submit"
+                disabled={submitting || busySlot !== null}
+                className="h-12 px-8 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>กำลังส่งเอกสาร...</span>
+                  </>
+                ) : (
+                  <span>
+                    {hasSubmittedStep3
+                      ? 'บันทึกการแก้ไขเอกสารขั้นที่ 3'
+                      : 'ส่งหลักฐานเอกสารขั้นที่ 3'}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -461,6 +543,7 @@ interface Step3FileSlotProps {
   existingUrl: string;
   newMeta?: UploadedFileMeta;
   busy: boolean;
+  disabled?: boolean;
   onPick: (file: File | undefined) => void;
   onClear: () => void;
 }
@@ -471,26 +554,42 @@ const Step3FileSlot: React.FC<Step3FileSlotProps> = ({
   existingUrl,
   newMeta,
   busy,
+  disabled = false,
   onPick,
   onClear,
 }) => {
+  const isViewableHttpUrl = /^https?:\/\//i.test(existingUrl);
+
   return (
     <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 flex flex-col justify-between gap-3">
       <div>
         <p className="text-sm font-semibold text-slate-900">{title}</p>
         <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
         {existingUrl && !newMeta && (
-          <p className="mt-2 text-xs text-emerald-700 inline-flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>มีไฟล์เดิมในระบบแล้ว (เว้นว่างเพื่อใช้ไฟล์เดิม)</span>
-          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="text-emerald-700 inline-flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>มีไฟล์ที่ส่งไว้แล้ว</span>
+            </span>
+            {isViewableHttpUrl && (
+              <a
+                href={existingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#4B236E] hover:underline inline-flex items-center gap-1 font-medium"
+              >
+                <span>ดูไฟล์ที่ส่งไว้</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
         )}
       </div>
 
       {busy ? (
         <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#4B236E]">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>กำลังบีบอัดด้วย Canvas...</span>
+          <span>กำลังเตรียมไฟล์...</span>
         </div>
       ) : newMeta ? (
         <div className="space-y-2">
@@ -521,6 +620,11 @@ const Step3FileSlot: React.FC<Step3FileSlotProps> = ({
             </button>
           </div>
         </div>
+      ) : disabled ? (
+        <div className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-500">
+          <Lock className="w-3.5 h-3.5" />
+          <span>ล็อกการแก้ไขแล้ว</span>
+        </div>
       ) : (
         <label className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:border-[#4B236E] hover:text-[#4B236E] cursor-pointer transition-colors">
           <Upload className="w-3.5 h-3.5" />
@@ -539,3 +643,4 @@ const Step3FileSlot: React.FC<Step3FileSlotProps> = ({
     </div>
   );
 };
+

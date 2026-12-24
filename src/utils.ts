@@ -410,6 +410,73 @@ export function formatThaiDateOnly(dateStr?: string): string {
   }).format(date);
 }
 
+/**
+ * Normalizes a birth date string (ISO YYYY-MM-DD, DD/MM/YYYY CE/BE, DDMMYYYY, or Date string)
+ * into canonical Thai Buddhist Era format: DD/MM/YYYY (พ.ศ.). Returns '' if invalid.
+ */
+export function normalizeBirthDateToBE(raw?: string): string {
+  if (!raw) return '';
+  const text = String(raw).trim();
+  if (!text) return '';
+
+  const toCanonical = (day: number, month: number, year: number): string => {
+    if (!Number.isInteger(day) || !Number.isInteger(month) || !Number.isInteger(year)) return '';
+    if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+    const yearBE = year < 2400 ? year + 543 : year;
+    const yearCE = yearBE - 543;
+    if (yearCE < 1900 || yearCE > 2100) return '';
+    const checkDate = new Date(Date.UTC(yearCE, month - 1, day));
+    if (
+      checkDate.getUTCFullYear() !== yearCE ||
+      checkDate.getUTCMonth() !== month - 1 ||
+      checkDate.getUTCDate() !== day
+    ) {
+      return '';
+    }
+    return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${String(yearBE)}`;
+  };
+
+  // YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    return toCanonical(Number(isoMatch[3]), Number(isoMatch[2]), Number(isoMatch[1]));
+  }
+
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    return toCanonical(Number(dmyMatch[1]), Number(dmyMatch[2]), Number(dmyMatch[3]));
+  }
+
+  // DDMMYYYY digits only
+  const digits = text.replace(/\D/g, '');
+  if (digits.length === 8) {
+    return toCanonical(
+      Number(digits.slice(0, 2)),
+      Number(digits.slice(2, 4)),
+      Number(digits.slice(4, 8))
+    );
+  }
+
+  // Fallback for standard Date string
+  const parsed = new Date(text);
+  if (!Number.isNaN(parsed.getTime())) {
+    return toCanonical(parsed.getDate(), parsed.getMonth() + 1, parsed.getFullYear());
+  }
+
+  return '';
+}
+
+/**
+ * Formats user input digits into DD/MM/YYYY (auto-inserts slashes up to 8 digits).
+ */
+export function formatBirthDateBEInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
 export function nowTimestampString(): string {
   return new Date().toISOString();
 }

@@ -327,31 +327,81 @@ export const StatusCheckTab: React.FC = () => {
                   )}
 
                   {result.AdmissionResult === 'ผ่านการคัดเลือก (ตัวจริง)' &&
-                    result.Status_S1 === 'ผ่านการตรวจสอบ' && (
-                      <div className="mt-4 pt-3 border-t border-emerald-200/80 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => jumpToStudentTabWithId('step2', result.NationalID)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium transition-colors"
-                        >
-                          <span>ไปบันทึกข้อมูลมอบตัว (ขั้นที่ 2)</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => jumpToStudentTabWithId('step3', result.NationalID)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-slate-50 text-[#4B236E] border border-slate-300 text-xs sm:text-sm font-medium transition-colors"
-                        >
-                          <span>ส่งหลักฐานเพิ่มเติม (ขั้นที่ 3)</span>
-                        </button>
-                      </div>
-                    )}
+                    result.Status_S1 === 'ผ่านการตรวจสอบ' && (() => {
+                      const s2Submitted = result.Status_S2 !== 'ยังไม่ได้ดำเนินการ';
+                      const s3Submitted = result.Status_S3 !== 'ยังไม่ได้ดำเนินการ';
+                      const s2Verified = result.Status_S2 === 'ผ่านการตรวจสอบ';
+                      const s3Verified = result.Status_S3 === 'ผ่านการตรวจสอบ';
+                      const allDoneVerified = s2Verified && s3Verified;
+                      const allSubmittedWaiting =
+                        s2Submitted &&
+                        s3Submitted &&
+                        !allDoneVerified &&
+                        result.Status_S2 !== 'ต้องแก้ไขเอกสาร' &&
+                        result.Status_S3 !== 'ต้องแก้ไขเอกสาร';
+
+                      const step2Label = s2Verified
+                        ? 'ดูข้อมูลขั้นที่ 2'
+                        : s2Submitted
+                        ? 'ดู/แก้ไขข้อมูลขั้นที่ 2'
+                        : 'ไปบันทึกข้อมูลมอบตัว (ขั้นที่ 2)';
+                      const step3Label = s3Verified
+                        ? 'ดูเอกสารขั้นที่ 3'
+                        : s3Submitted
+                        ? 'ดู/แก้ไขเอกสารขั้นที่ 3'
+                        : 'ส่งหลักฐานเพิ่มเติม (ขั้นที่ 3)';
+
+                      return (
+                        <div className="mt-4 pt-3 border-t border-emerald-200/80 space-y-3">
+                          {allDoneVerified ? (
+                            <div className="rounded-lg bg-emerald-100/80 border border-emerald-300 px-3.5 py-2.5 flex items-start gap-2 text-emerald-950 text-xs sm:text-sm">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                              <span className="font-semibold">
+                                ดำเนินการและผ่านการตรวจสอบครบทุกขั้นตอนแล้ว
+                              </span>
+                            </div>
+                          ) : (
+                            allSubmittedWaiting && (
+                              <div className="rounded-lg bg-emerald-100/80 border border-emerald-300 px-3.5 py-2.5 flex items-start gap-2 text-emerald-950 text-xs sm:text-sm">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                                <div>
+                                  <p className="font-semibold">
+                                    ดำเนินการเสร็จสิ้น รอตรวจสอบจากเจ้าหน้าที่
+                                  </p>
+                                  <p className="text-xs opacity-90 mt-0.5">
+                                    สามารถกดเข้าไปดูหรือแก้ไขข้อมูลและเอกสารได้จนกว่าเจ้าหน้าที่จะตรวจสอบเสร็จสิ้น
+                                  </p>
+                                </div>
+                              </div>
+                            )
+                          )}
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => jumpToStudentTabWithId('step2', result.NationalID)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium transition-colors"
+                            >
+                              <span>{step2Label}</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => jumpToStudentTabWithId('step3', result.NationalID)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-slate-50 text-[#4B236E] border border-slate-300 text-xs sm:text-sm font-medium transition-colors"
+                            >
+                              <span>{step3Label}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
               ) : (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex items-center gap-3 text-slate-600 text-sm">
                   <Lock className="w-5 h-5 shrink-0 text-slate-400" />
                   <span>
-                    ยังไม่ถึงกำหนดประกาศผลการคัดเลือก (ปิดการแสดงผลชั่วคราวผ่าน <span className="font-mono text-xs">IS_OPEN_RESULT = false</span>)
+                    ยังไม่ถึงกำหนดประกาศผลการคัดเลือก กรุณาติดตามประกาศจากโรงเรียนขาณุวิทยา
                   </span>
                 </div>
               )}

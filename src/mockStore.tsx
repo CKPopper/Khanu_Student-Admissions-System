@@ -16,6 +16,7 @@ import { gasPost, USE_MOCK_DATA } from './config';
 import {
   isValidThaiIDForApp,
   maskNamePDPA,
+  normalizeBirthDateToBE,
   nowTimestampString,
   sanitizeDigits,
 } from './utils';
@@ -24,6 +25,8 @@ const ADMIN_TOKEN_KEY = 'kanu_mock_admin_token';
 const ADMIN_ATTEMPTS_KEY = 'kanu_mock_admin_failed_attempts';
 const ADMIN_USER_KEY = 'kanu_mock_admin_user';
 const MAX_LOGIN_ATTEMPTS = 5;
+const MAX_DOB_ATTEMPTS = 5;
+const DOB_LOCKOUT_MS = 15 * 60 * 1000;
 
 interface MockAccount {
   Username: string;
@@ -283,6 +286,7 @@ export interface SubmitStep1Payload {
 
 export interface SubmitStep2Payload {
   NationalID: string;
+  BirthDateBE?: string;
   NameEN: string;
   Nationality: string;
   Religion: string;
@@ -313,6 +317,7 @@ export interface SubmitStep2Payload {
 
 export interface SubmitStep3Payload {
   NationalID: string;
+  BirthDateBE?: string;
   PorPor1FullMeta?: UploadedFileMeta;
   HouseRegMeta?: UploadedFileMeta;
   IDCardMeta?: UploadedFileMeta;
@@ -326,7 +331,9 @@ interface MockStoreContextValue {
   setStudentTab: (tab: StudentTab) => void;
   prefillNationalId: string;
   setPrefillNationalId: (id: string) => void;
-  jumpToStudentTabWithId: (tab: StudentTab, nationalId: string) => void;
+  prefillBirthDateBE: string;
+  setPrefillBirthDateBE: (dobBE: string) => void;
+  jumpToStudentTabWithId: (tab: StudentTab, nationalId: string, birthDateBE?: string) => void;
   configFlags: SystemConfigFlags;
   toggleConfigFlag: (key: keyof SystemConfigFlags) => void;
   students: StudentRecord[];
@@ -340,6 +347,7 @@ interface MockStoreContextValue {
   resetMockData: () => void;
   // Student actions
   checkStatus: (nationalId: string) => Promise<ApiResult<StatusCheckResponse>>;
+  verifyStudentAccess: (nationalId: string, birthDateBE: string) => Promise<ApiResult<StudentRecord>>;
   getStudentById: (nationalId: string) => StudentRecord | undefined;
   submitStep1: (payload: SubmitStep1Payload) => Promise<ApiResult<StudentRecord>>;
   submitStep2: (payload: SubmitStep2Payload) => Promise<ApiResult<StudentRecord>>;
@@ -372,6 +380,8 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [viewMode, setViewMode] = useState<ViewMode>('student');
   const [studentTab, setStudentTab] = useState<StudentTab>('status');
   const [prefillNationalId, setPrefillNationalId] = useState<string>('');
+  const [prefillBirthDateBE, setPrefillBirthDateBE] = useState<string>('');
+  const [dobFailMap, setDobFailMap] = useState<Record<string, { count: number; lockedUntil: number }>>({});
   const [configFlags, setConfigFlags] = useState<SystemConfigFlags>({
     IS_OPEN_STEP1: true,
     IS_OPEN_STEP2: true,
@@ -467,11 +477,17 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [configFlags, adminToken, adminRole]
   );
 
-  const jumpToStudentTabWithId = useCallback((tab: StudentTab, nationalId: string) => {
-    setPrefillNationalId(sanitizeDigits(nationalId, 13));
-    setStudentTab(tab);
-    setViewMode('student');
-  }, []);
+  const jumpToStudentTabWithId = useCallback(
+    (tab: StudentTab, nationalId: string, birthDateBE?: string) => {
+      setPrefillNationalId(sanitizeDigits(nationalId, 13));
+      if (birthDateBE !== undefined) {
+        setPrefillBirthDateBE(birthDateBE);
+      }
+      setStudentTab(tab);
+      setViewMode('student');
+    },
+    []
+  );
 
   const resetMockData = useCallback(() => {
     setStudents(createInitialSeedStudents());
@@ -484,6 +500,8 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
     setFailedLoginAttempts(0);
     setPrefillNationalId('');
+    setPrefillBirthDateBE('');
+    setDobFailMap({});
     const initialAccounts = createInitialMockAccounts();
     setMockAccounts(initialAccounts);
     setAdminAccounts(initialAccounts.map(({ Username, Role }) => ({ Username, Role })));
@@ -561,6 +579,125 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return { ok: true, data: payload };
     },
     [students, configFlags.IS_OPEN_RESULT]
+  );
+
+  const verifyStudentDobMock = useCallback(
+    (nationalId: string, birthDateBE: string): ApiResult<StudentRecord> => {
+      const cleanId = sanitizeDigits(nationalId, 13);
+      const now = Date.now();
+      const entry = dobFailMap[cleanId];
+      if (entry && entry.lockedUntil > now) {
+        const minsLeft = Math.max(1, Math.ceil((entry.lockedUntil - now) / 60000));
+        return {
+          ok: false,
+          error: 'RATE_LIMITED',
+          message: `กรอกวันเดือนปีเกิดผิดเกิน ${MAX_DOB_ATTEMPTS} ครั้ง กรุณารออีก ${minsLeft} นาทีแล้วลองใหม่`,
+        };
+      }
+      const normalizedInput = normalizeBirthDateToBE(birthDateBE);
+      if (!normalizedInput) {
+        return {
+          ok: false,
+          error: 'INVALID_DOB',
+          message: 'กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ให้ครบถ้วน เช่น 14/05/2554',
+        };
+      }
+      const record = students.find((s) => s.NationalID === cleanId);
+      if (!record) {
+        return {
+          ok: false,
+          error: 'NOT_FOUND',
+          message: 'ไม่พบข้อมูลการสมัครของเลขประจำตัวประชาชนนี้ในระบบ',
+        };
+      }
+      const expected = normalizeBirthDateToBE(record.BirthDate);
+      if (expected !== normalizedInput) {
+        const prevCount = entry && entry.lockedUntil <= now ? 0 : entry?.count || 0;
+        const nextCount = prevCount + 1;
+        setDobFailMap((prev) => ({
+          ...prev,
+          [cleanId]: {
+            count: nextCount,
+            lockedUntil: nextCount >= MAX_DOB_ATTEMPTS ? now + DOB_LOCKOUT_MS : 0,
+          },
+        }));
+        if (nextCount >= MAX_DOB_ATTEMPTS) {
+          return {
+            ok: false,
+            error: 'RATE_LIMITED',
+            message: 'กรอกวันเดือนปีเกิดผิดครบ 5 ครั้ง ระบบระงับชั่วคราว 15 นาที',
+          };
+        }
+        return {
+          ok: false,
+          error: 'INVALID_DOB',
+          message: `วัน/เดือน/ปีเกิด (พ.ศ.) ไม่ตรงกับข้อมูลที่สมัครไว้ (เหลือโอกาส ${MAX_DOB_ATTEMPTS - nextCount} ครั้ง)`,
+        };
+      }
+      setDobFailMap((prev) => {
+        if (!prev[cleanId]) return prev;
+        const next = { ...prev };
+        delete next[cleanId];
+        return next;
+      });
+      return { ok: true, data: record };
+    },
+    [dobFailMap, students]
+  );
+
+  // Action: verifyStudentAccess (for Step 2 & Step 3 unlock and editing)
+  const verifyStudentAccess = useCallback(
+    async (nationalId: string, birthDateBE: string): Promise<ApiResult<StudentRecord>> => {
+      const cleanId = sanitizeDigits(nationalId, 13);
+      if (!isValidThaiIDForApp(cleanId)) {
+        return {
+          ok: false,
+          error: 'INVALID_ID',
+          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง',
+        };
+      }
+      const normalizedDob = normalizeBirthDateToBE(birthDateBE);
+      if (!normalizedDob) {
+        return {
+          ok: false,
+          error: 'INVALID_DOB',
+          message: 'กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ให้ครบถ้วน เช่น 14/05/2554',
+        };
+      }
+      if (!USE_MOCK_DATA) {
+        try {
+          return await gasPost<ApiResult<StudentRecord>>('verifyStudentAccess', {
+            NationalID: cleanId,
+            BirthDateBE: normalizedDob,
+          });
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อระบบไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(280);
+      const check = verifyStudentDobMock(cleanId, normalizedDob);
+      if (!check.ok || !check.data) return check;
+      if (check.data.Status_S1 !== 'ผ่านการตรวจสอบ') {
+        return {
+          ok: false,
+          error: 'STEP1_REQUIRED',
+          message: 'ต้องผ่านการตรวจสอบเอกสารขั้นที่ 1 ก่อน จึงจะดำเนินการขั้นนี้ได้',
+        };
+      }
+      if (check.data.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
+        return {
+          ok: false,
+          error: 'NOT_ADMITTED',
+          message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น',
+        };
+      }
+      return { ok: true, data: check.data };
+    },
+    [verifyStudentDobMock]
   );
 
   // Action: submitStep1
@@ -736,6 +873,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return await gasPost<ApiResult<StudentRecord>>('submitStep2', {
             ...payload,
             NationalID: cleanId,
+            BirthDateBE: normalizeBirthDateToBE(payload.BirthDateBE || ''),
           });
         } catch (err) {
           return {
@@ -746,14 +884,9 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
       await sleep(400);
-      const existing = students.find((s) => s.NationalID === cleanId);
-      if (!existing) {
-        return {
-          ok: false,
-          error: 'NOT_FOUND',
-          message: 'ไม่พบข้อมูลการสมัครขั้นที่ 1 ในระบบ',
-        };
-      }
+      const dobCheck = verifyStudentDobMock(cleanId, payload.BirthDateBE || '');
+      if (!dobCheck.ok || !dobCheck.data) return dobCheck;
+      const existing = dobCheck.data;
       if (existing.Status_S1 !== 'ผ่านการตรวจสอบ') {
         return {
           ok: false,
@@ -766,6 +899,13 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ok: false,
           error: 'NOT_ADMITTED',
           message: 'สงวนสิทธิ์เฉพาะผู้มีสถานะ "ผ่านการคัดเลือก (ตัวจริง)" เท่านั้น',
+        };
+      }
+      if (existing.Status_S2 === 'ผ่านการตรวจสอบ') {
+        return {
+          ok: false,
+          error: 'ALREADY_VERIFIED',
+          message: 'ข้อมูลขั้นที่ 2 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขเพิ่มเติมได้',
         };
       }
 
@@ -805,7 +945,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setStudents((prev) => prev.map((s) => (s.NationalID === cleanId ? updated : s)));
       return { ok: true, data: updated };
     },
-    [students, configFlags.IS_OPEN_STEP2]
+    [configFlags.IS_OPEN_STEP2, verifyStudentDobMock]
   );
 
   // Action: submitStep3
@@ -831,6 +971,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return await gasPost<ApiResult<StudentRecord>>('submitStep3', {
             ...payload,
             NationalID: cleanId,
+            BirthDateBE: normalizeBirthDateToBE(payload.BirthDateBE || ''),
           });
         } catch (err) {
           return {
@@ -841,14 +982,9 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
       await sleep(420);
-      const existing = students.find((s) => s.NationalID === cleanId);
-      if (!existing) {
-        return {
-          ok: false,
-          error: 'NOT_FOUND',
-          message: 'ไม่พบข้อมูลการสมัครในระบบ',
-        };
-      }
+      const dobCheck = verifyStudentDobMock(cleanId, payload.BirthDateBE || '');
+      if (!dobCheck.ok || !dobCheck.data) return dobCheck;
+      const existing = dobCheck.data;
       if (existing.Status_S1 !== 'ผ่านการตรวจสอบ') {
         return {
           ok: false,
@@ -861,6 +997,13 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ok: false,
           error: 'NOT_ADMITTED',
           message: 'สงวนสิทธิ์เฉพาะผู้มีสถานะ "ผ่านการคัดเลือก (ตัวจริง)" เท่านั้น',
+        };
+      }
+      if (existing.Status_S3 === 'ผ่านการตรวจสอบ') {
+        return {
+          ok: false,
+          error: 'ALREADY_VERIFIED',
+          message: 'เอกสารขั้นที่ 3 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขเพิ่มเติมได้',
         };
       }
 
@@ -882,7 +1025,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setStudents((prev) => prev.map((s) => (s.NationalID === cleanId ? updated : s)));
       return { ok: true, data: updated };
     },
-    [students, configFlags.IS_OPEN_STEP3]
+    [configFlags.IS_OPEN_STEP3, verifyStudentDobMock]
   );
 
   // Action: adminLogin
@@ -1558,6 +1701,8 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setStudentTab,
         prefillNationalId,
         setPrefillNationalId,
+        prefillBirthDateBE,
+        setPrefillBirthDateBE,
         jumpToStudentTabWithId,
         configFlags,
         toggleConfigFlag,
@@ -1571,6 +1716,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         maxLoginAttempts: MAX_LOGIN_ATTEMPTS,
         resetMockData,
         checkStatus,
+        verifyStudentAccess,
         getStudentById,
         submitStep1,
         submitStep2,

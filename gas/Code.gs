@@ -308,6 +308,8 @@ function doPost(e) {
         return jsonResponse_({ ok: true, data: getConfigFlags_() });
       case 'checkStatus':
         return jsonResponse_(handleCheckStatus_(payload));
+      case 'verifyStudentAccess':
+        return jsonResponse_(handleVerifyStudentAccess_(payload));
       case 'submitStep1':
         return jsonResponse_(handleSubmitStep1_(payload));
       case 'submitStep2':
@@ -509,6 +511,72 @@ function handleSubmitStep1_(payload) {
   }
 }
 
+function handleVerifyStudentAccess_(payload) {
+  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var birthDateBE = str_(payload.birthDateBE || payload.BirthDateBE || '');
+
+  if (!isValidThaiId_(id)) {
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (ไม่ผ่านการตรวจสอบ Checksum 13 หลัก)' };
+  }
+  var normalizedInput = normalizeBirthDateToBE_(birthDateBE);
+  if (!normalizedInput) {
+    return { ok: false, error: 'INVALID_DOB', message: 'กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ในรูปแบบ วว/ดด/ปปปป เช่น 14/05/2554' };
+  }
+
+  var cache = CacheService.getScriptCache();
+  var failKey = 'dobfail_' + id;
+  var failCount = Number(cache.get(failKey) || 0);
+  if (failCount >= MAX_LOGIN_ATTEMPTS) {
+    return {
+      ok: false,
+      error: 'RATE_LIMITED',
+      message: 'กรอกวัน/เดือน/ปีเกิดไม่ถูกต้องเกิน 5 ครั้ง ระบบระงับการเข้าใช้งานชั่วคราว 15 นาที',
+    };
+  }
+
+  var record = findStudentById_(id);
+  if (!record) {
+    return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลการสมัครขั้นที่ 1 สำหรับเลขประจำตัวประชาชนนี้' };
+  }
+
+  var storedBE = normalizeBirthDateToBE_(record.BirthDate);
+  if (!storedBE || storedBE !== normalizedInput) {
+    var nextFail = failCount + 1;
+    cache.put(failKey, String(nextFail), LOCKOUT_TTL_SECONDS);
+    if (nextFail >= MAX_LOGIN_ATTEMPTS) {
+      return {
+        ok: false,
+        error: 'RATE_LIMITED',
+        message: 'กรอกวัน/เดือน/ปีเกิดไม่ถูกต้องครบ 5 ครั้ง ระบบระงับการเข้าใช้งานชั่วคราว 15 นาที',
+      };
+    }
+    return {
+      ok: false,
+      error: 'INVALID_DOB',
+      message: 'วัน/เดือน/ปีเกิด (พ.ศ.) ไม่ตรงกับข้อมูลที่สมัครไว้ (เหลือโอกาส ' + (MAX_LOGIN_ATTEMPTS - nextFail) + ' ครั้ง)',
+    };
+  }
+
+  cache.remove(failKey);
+
+  if (record.Status_S1 !== 'ผ่านการตรวจสอบ') {
+    return {
+      ok: false,
+      error: 'STEP1_REQUIRED',
+      message: 'ยังไม่ผ่านการตรวจสอบเอกสารขั้นที่ 1 (สถานะปัจจุบัน: ' + (record.Status_S1 || 'รอตรวจสอบ') + ')',
+    };
+  }
+  if (record.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
+    return {
+      ok: false,
+      error: 'NOT_ADMITTED',
+      message: 'ไม่สามารถเข้าใช้งานได้ เนื่องจากผลคัดเลือกคือ "' + (record.AdmissionResult || 'รอประกาศผล') + '" (เปิดเฉพาะตัวจริงเท่านั้น)',
+    };
+  }
+
+  return { ok: true, data: record };
+}
+
 function handleSubmitStep2_(payload) {
   var cfg = getConfigFlags_();
   if (!cfg.IS_OPEN_STEP2) {
@@ -519,6 +587,8 @@ function handleSubmitStep2_(payload) {
   if (!isValidThaiId_(id)) {
     return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
   }
+  var authCheck = verifyStudentDob_(id, payload.BirthDateBE || payload.birthDateBE || '');
+  if (!authCheck.ok) return authCheck.error;
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) {
@@ -541,6 +611,13 @@ function handleSubmitStep2_(payload) {
     }
     if (current.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
       return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
+    }
+    if (current.Status_S2 === 'ผ่านการตรวจสอบ') {
+      return {
+        ok: false,
+        error: 'ALREADY_VERIFIED',
+        message: 'ข้อมูลขั้นที่ 2 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขเพิ่มเติมได้',
+      };
     }
 
     var now = new Date().toISOString();
@@ -594,16 +671,24 @@ function handleSubmitStep3_(payload) {
     return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
   }
 
-  // 1) ตรวจสอบสิทธิ์เบื้องต้นแบบ Read-only ก่อนอัปโหลดไฟล์ (ไม่ถือ Lock)
-  var preCheck = findStudentById_(id);
-  if (!preCheck) {
-    return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลการสมัครในระบบ' };
+  // 1) ตรวจสอบสิทธิ์และวันเดือนปีเกิด (พ.ศ.) แบบ Read-only ก่อนอัปโหลดไฟล์ (ไม่ถือ Lock)
+  var verifyPre = verifyStudentDob_(id, payload.BirthDateBE || payload.birthDateBE || '');
+  if (!verifyPre.ok) {
+    return verifyPre;
   }
+  var preCheck = verifyPre.student;
   if (preCheck.Status_S1 !== 'ผ่านการตรวจสอบ') {
     return { ok: false, error: 'STEP1_REQUIRED', message: 'ต้องผ่านการตรวจสอบเอกสารขั้นที่ 1 ก่อน' };
   }
   if (preCheck.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
     return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
+  }
+  if (preCheck.Status_S3 === 'ผ่านการตรวจสอบ') {
+    return {
+      ok: false,
+      error: 'ALREADY_VERIFIED',
+      message: 'เอกสารขั้นที่ 3 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขเพิ่มเติมได้',
+    };
   }
 
   // 2) อัปโหลดไฟล์เข้า Google Drive นอก LockService เพื่อไม่ให้บล็อกคิวคนอื่น
@@ -642,6 +727,13 @@ function handleSubmitStep3_(payload) {
     }
     if (current.AdmissionResult !== 'ผ่านการคัดเลือก (ตัวจริง)') {
       return { ok: false, error: 'NOT_ADMITTED', message: 'สงวนสิทธิ์เฉพาะผู้ผ่านการคัดเลือก (ตัวจริง) เท่านั้น' };
+    }
+    if (current.Status_S3 === 'ผ่านการตรวจสอบ') {
+      return {
+        ok: false,
+        error: 'ALREADY_VERIFIED',
+        message: 'เอกสารขั้นที่ 3 ผ่านการตรวจสอบจากเจ้าหน้าที่แล้ว ไม่สามารถแก้ไขเพิ่มเติมได้',
+      };
     }
 
     var now = new Date().toISOString();
@@ -1363,6 +1455,113 @@ function sha256Hex_(input) {
     var v = (b < 0 ? b + 256 : b).toString(16);
     return v.length === 1 ? '0' + v : v;
   }).join('');
+}
+
+function verifyStudentDob_(id, birthDateBE) {
+  var normalizedInput = normalizeBirthDateToBE_(birthDateBE);
+  if (!normalizedInput) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        error: 'INVALID_DOB',
+        message: 'กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ในรูปแบบ วว/ดด/ปปปป เช่น 14/05/2554',
+      },
+    };
+  }
+
+  var cache = CacheService.getScriptCache();
+  var failKey = 'dobfail_' + id;
+  var failCount = Number(cache.get(failKey) || 0);
+  if (failCount >= MAX_LOGIN_ATTEMPTS) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        error: 'RATE_LIMITED',
+        message: 'กรอกวัน/เดือน/ปีเกิดไม่ถูกต้องเกิน 5 ครั้ง ระบบระงับการเข้าใช้งานชั่วคราว 15 นาที',
+      },
+    };
+  }
+
+  var record = findStudentById_(id);
+  if (!record) {
+    return {
+      ok: false,
+      error: { ok: false, error: 'NOT_FOUND', message: 'ไม่พบข้อมูลการสมัครขั้นที่ 1 ในระบบ' },
+    };
+  }
+
+  var storedBE = normalizeBirthDateToBE_(record.BirthDate);
+  if (!storedBE || storedBE !== normalizedInput) {
+    var nextFail = failCount + 1;
+    cache.put(failKey, String(nextFail), LOCKOUT_TTL_SECONDS);
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        error: nextFail >= MAX_LOGIN_ATTEMPTS ? 'RATE_LIMITED' : 'INVALID_DOB',
+        message:
+          nextFail >= MAX_LOGIN_ATTEMPTS
+            ? 'กรอกวัน/เดือน/ปีเกิดไม่ถูกต้องครบ 5 ครั้ง ระบบระงับการเข้าใช้งานชั่วคราว 15 นาที'
+            : 'วัน/เดือน/ปีเกิด (พ.ศ.) ไม่ตรงกับข้อมูลที่สมัครไว้ (เหลือโอกาส ' + (MAX_LOGIN_ATTEMPTS - nextFail) + ' ครั้ง)',
+      },
+    };
+  }
+
+  cache.remove(failKey);
+  return { ok: true, record: record };
+}
+
+function normalizeBirthDateToBE_(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+
+  // ISO YYYY-MM-DD (ค.ศ. หรือ พ.ศ.)
+  var iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    var y = Number(iso[1]);
+    var m = Number(iso[2]);
+    var d = Number(iso[3]);
+    if (y < 2400) y += 543;
+    if (m < 1 || m > 12 || d < 1 || d > 31) return '';
+    return String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0') + '/' + String(y);
+  }
+
+  // DD/MM/YYYY หรือ D/M/YYYY หรือคั่นด้วย -
+  var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    var dd = Number(dmy[1]);
+    var mm = Number(dmy[2]);
+    var yy = Number(dmy[3]);
+    if (yy < 2400) yy += 543;
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return '';
+    return String(dd).padStart(2, '0') + '/' + String(mm).padStart(2, '0') + '/' + String(yy);
+  }
+
+  // เลขล้วน 8 หลัก DDMMYYYY (พ.ศ. หรือ ค.ศ.)
+  var digits = s.replace(/\D/g, '');
+  if (digits.length === 8) {
+    var d2 = Number(digits.slice(0, 2));
+    var m2 = Number(digits.slice(2, 4));
+    var y2 = Number(digits.slice(4, 8));
+    if (y2 < 2400) y2 += 543;
+    if (m2 >= 1 && m2 <= 12 && d2 >= 1 && d2 <= 31) {
+      return String(d2).padStart(2, '0') + '/' + String(m2).padStart(2, '0') + '/' + String(y2);
+    }
+  }
+
+  // กรณี Google Sheets คืนค่าเป็น Date String เช่น "Sat May 14 2011 00:00:00 GMT+0700"
+  var parsedDate = new Date(s);
+  if (!isNaN(parsedDate.getTime())) {
+    var tzDate = Utilities.formatDate(parsedDate, 'Asia/Bangkok', 'dd/MM/yyyy');
+    var p = tzDate.split('/');
+    var yr = Number(p[2]);
+    if (yr < 2400) yr += 543;
+    return p[0] + '/' + p[1] + '/' + String(yr);
+  }
+
+  return '';
 }
 
 function jsonResponse_(obj) {
