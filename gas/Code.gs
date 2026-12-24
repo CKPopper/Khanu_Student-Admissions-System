@@ -892,9 +892,6 @@ function str_(val) {
 function isValidThaiId_(id) {
   var digits = sanitizeDigits_(id, 13);
   if (digits.length !== 13) return false;
-  // อนุญาตเฉพาะเลข Seed 3 ตัวไว้ทดสอบ (ลบบรรทัดนี้ออกเมื่อใช้งานจริง)
-  var seedIds = ['1100400123456', '1100400999999', '1100400888888'];
-  if (seedIds.indexOf(digits) >= 0) return true;
   var sum = 0;
   for (var i = 0; i < 12; i++) {
     sum += Number(digits[i]) * (13 - i);

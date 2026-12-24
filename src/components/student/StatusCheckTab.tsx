@@ -23,21 +23,6 @@ import {
 import { CampusBanner } from '../SchoolImages';
 import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
 
-const TEST_PRESETS = [
-  {
-    id: '1100400123456',
-    label: 'ผ่านขั้น 1 · ตัวจริง ม.4/1',
-  },
-  {
-    id: '1100400999999',
-    label: 'ต้องแก้ไขเอกสารขั้น 1',
-  },
-  {
-    id: '1100400888888',
-    label: 'ไม่ผ่านคัดเลือก (ล็อกขั้น 2–3)',
-  },
-];
-
 export const StatusCheckTab: React.FC = () => {
   const {
     checkStatus,
@@ -100,11 +85,6 @@ export const StatusCheckTab: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void runCheck(inputId);
-  };
-
-  const handlePresetClick = (id: string) => {
-    setInputId(id);
-    void runCheck(id);
   };
 
   const steps: Array<{
@@ -180,7 +160,7 @@ export const StatusCheckTab: React.FC = () => {
                 maxLength={13}
                 value={inputId}
                 onChange={(e) => setInputId(sanitizeDigits(e.target.value, 13))}
-                placeholder="เช่น 1100400123456"
+                placeholder="กรอกเลขประจำตัวประชาชน 13 หลัก"
                 className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162D50]/20 focus:border-[#162D50]"
               />
               <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-mono tabular-nums">
@@ -204,29 +184,6 @@ export const StatusCheckTab: React.FC = () => {
                 </>
               )}
             </button>
-          </div>
-
-          {/* Quick-fill mock test buttons */}
-          <div className="pt-2 border-t border-slate-100">
-            <p className="text-xs text-slate-500 mb-2">
-              เลขบัตรสำหรับทดสอบระบบจำลอง (คลิกเพื่อตรวจสอบทันที):
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {TEST_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handlePresetClick(preset.id)}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300 text-xs text-slate-700 transition-colors"
-                >
-                  <span className="font-mono font-medium text-[#162D50] tabular-nums">
-                    {preset.id}
-                  </span>
-                  <span className="text-slate-400">·</span>
-                  <span>{preset.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
         </form>
       </section>

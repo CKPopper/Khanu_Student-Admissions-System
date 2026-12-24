@@ -277,40 +277,42 @@ export const AdminPortal: React.FC = () => {
             </button>
           </form>
 
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span>
-                บัญชีทดสอบ: <strong className="font-mono text-slate-900">admin</strong> /{' '}
-                <strong className="font-mono text-slate-900">1234</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('admin');
-                  setPassword('1234');
-                }}
-                disabled={isLocked}
-                className="text-[#162D50] font-medium hover:underline disabled:opacity-40"
-              >
-                กรอกอัตโนมัติ
-              </button>
+          {USE_MOCK_DATA && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  บัญชีทดสอบ: <strong className="font-mono text-slate-900">admin</strong> /{' '}
+                  <strong className="font-mono text-slate-900">1234</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsername('admin');
+                    setPassword('1234');
+                  }}
+                  disabled={isLocked}
+                  className="text-[#162D50] font-medium hover:underline disabled:opacity-40"
+                >
+                  กรอกอัตโนมัติ
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                กรอกผิด {failedLoginAttempts}/{maxLoginAttempts} ครั้ง (ผิดครบ 5 ครั้งระบบจะแจ้ง RATE_LIMITED)
+              </p>
+              {isLocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetMockData();
+                    setLoginError(null);
+                  }}
+                  className="text-[#162D50] font-medium underline underline-offset-2"
+                >
+                  ปลดล็อกโหมดจำลอง (รีเซ็ตตัวนับ)
+                </button>
+              )}
             </div>
-            <p className="text-[11px] text-slate-500">
-              กรอกผิด {failedLoginAttempts}/{maxLoginAttempts} ครั้ง (ผิดครบ 5 ครั้งระบบจะแจ้ง RATE_LIMITED)
-            </p>
-            {isLocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  resetMockData();
-                  setLoginError(null);
-                }}
-                className="text-[#162D50] font-medium underline underline-offset-2"
-              >
-                ปลดล็อกโหมดจำลอง (รีเซ็ตตัวนับ)
-              </button>
-            )}
-          </div>
+          )}
 
           <button
             type="button"

@@ -364,29 +364,6 @@ export const Step2FormTab: React.FC = () => {
             <span>ตรวจสอบสิทธิ์</span>
           </button>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 pt-1">
-          <span>ทดสอบสิทธิ์:</span>
-          {[
-            { id: '1100400123456', note: 'ปลดล็อกได้' },
-            { id: '1100400999999', note: 'STEP1_REQUIRED' },
-            { id: '1100400888888', note: 'NOT_ADMITTED' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setLookupId(item.id);
-                verifyEligibility(item.id);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
-            >
-              <span className="font-mono font-medium text-[#162D50] tabular-nums">{item.id}</span>
-              <span className="text-slate-400">·</span>
-              <span>{item.note}</span>
-            </button>
-          ))}
-        </div>
       </section>
 
       {/* Gatekeeper Error Banner */}
