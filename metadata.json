@@ -1,0 +1,6 @@
+{
+  "name": "ระบบรับสมัครนักเรียนออนไลน์ โรงเรียนขาณุวิทยา",
+  "description": "ต้นแบบระบบรับสมัครนักเรียนออนไลน์ รายงานตัว และตรวจสอบเอกสาร โรงเรียนขาณุวิทยา (โหมดจำลองข้อมูลในหน่วยความจำ)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

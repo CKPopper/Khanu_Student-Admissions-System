@@ -1,0 +1,385 @@
+import {
+  ADMISSION_RESULT_OPTIONS,
+  AdmissionResultStatus,
+  CsvResultRow,
+  SEED_TEST_IDS,
+  StudentRecord,
+  USE_MOCK_DATA,
+} from './types';
+
+/**
+ * Strip non-digit characters from National ID input.
+ */
+export function sanitizeDigits(value: string, maxLen = 13): string {
+  return value.replace(/\D/g, '').slice(0, maxLen);
+}
+
+/**
+ * Format 13-digit Thai National ID as X-XXXX-XXXXX-XX-X for display.
+ */
+export function formatThaiID(id: string): string {
+  const digits = sanitizeDigits(id, 13);
+  if (digits.length !== 13) return id;
+  return `${digits[0]}-${digits.slice(1, 5)}-${digits.slice(5, 10)}-${digits.slice(10, 12)}-${digits[12]}`;
+}
+
+/**
+ * Real Thai 13-digit National ID checksum formula:
+ * Sum(d[i] * (13 - i)) for i = 0..11; checkDigit = (11 - (sum % 11)) % 10
+ */
+export function validateThaiIDChecksum(id: string): boolean {
+  const digits = id.replace(/\D/g, '');
+  if (!/^\d{13}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(digits[i]) * (13 - i);
+  }
+  const checkDigit = (11 - (sum % 11)) % 10;
+  return checkDigit === Number(digits[12]);
+}
+
+export function isSeedTestID(id: string): boolean {
+  return (SEED_TEST_IDS as readonly string[]).includes(id.replace(/\D/g, ''));
+}
+
+/**
+ * Validates either a real Thai checksum ID or one of the 3 explicit mock seed test IDs
+ * when USE_MOCK_DATA is enabled.
+ */
+export function isValidThaiIDForApp(id: string): boolean {
+  const digits = id.replace(/\D/g, '');
+  if (!/^\d{13}$/.test(digits)) return false;
+  if (USE_MOCK_DATA && isSeedTestID(digits)) return true;
+  return validateThaiIDChecksum(digits);
+}
+
+/**
+ * Masks Thai first and last name for PDPA compliance on public status check.
+ * Example: ด.ช. กิตติพงศ์ ใจดี -> ด.ช. ก**** ใจ***
+ */
+export function maskNamePDPA(prefix: string, firstName: string, lastName: string): string {
+  const cleanFirst = firstName.trim();
+  const cleanLast = lastName.trim();
+
+  const maskWord = (word: string, keepChars: number) => {
+    if (!word) return '';
+    const chars = Array.from(word);
+    if (chars.length <= keepChars) return chars[0] + '***';
+    return chars.slice(0, keepChars).join('') + '*'.repeat(Math.min(4, Math.max(3, chars.length - keepChars)));
+  };
+
+  const maskedFirst = maskWord(cleanFirst, 1);
+  const maskedLast = maskWord(cleanLast, 2);
+  return [prefix.trim(), maskedFirst, maskedLast].filter(Boolean).join(' ');
+}
+
+/**
+ * Escapes any value safely for CSV cells and prevents formula injection.
+ */
+export function csvEscape(value: unknown): string {
+  const str = String(value ?? '');
+  const trimmedStart = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (/[",\n\r]/.test(trimmedStart)) {
+    return `"${trimmedStart.replace(/"/g, '""')}"`;
+  }
+  return trimmedStart;
+}
+
+/**
+ * Exports students array to UTF-8 BOM CSV so Thai characters open cleanly in Excel.
+ */
+export function exportStudentsToCSV(students: StudentRecord[]): void {
+  const headers = [
+    'ApplicationNo',
+    'NationalID',
+    'Prefix',
+    'FirstName',
+    'LastName',
+    'BirthDate',
+    'Gender',
+    'Level',
+    'ApplyType',
+    'TrackChoice',
+    'Phone',
+    'PrevSchool',
+    'GPAX',
+    'DocType',
+    'Status_S1',
+    'Remark_S1',
+    'NameEN',
+    'Nationality',
+    'Religion',
+    'BloodGroup',
+    'MedicalAllergy',
+    'HouseNo',
+    'Moo',
+    'Road',
+    'SubDistrict',
+    'District',
+    'Province',
+    'PostalCode',
+    'FatherName',
+    'FatherPhone',
+    'MotherName',
+    'MotherPhone',
+    'GuardianName',
+    'GuardianRelation',
+    'GuardianPhone',
+    'Status_S2',
+    'Remark_S2',
+    'Status_S3',
+    'Remark_S3',
+    'AdmissionResult',
+    'AssignedTrack',
+    'AssignedRoom',
+    'ReserveRank',
+    'ConfirmDeadline',
+    'UpdatedAt',
+  ];
+
+  const rows = students.map((s) =>
+    headers.map((key) => csvEscape((s as unknown as Record<string, unknown>)[key])).join(',')
+  );
+
+  const bom = '\uFEFF';
+  const csvContent = bom + [headers.join(','), ...rows].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const nowStr = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.setAttribute('download', `kanu_admissions_${nowStr}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Downloads a sample CSV file for testing adminImportResults.
+ */
+export function downloadSampleResultCSV(): void {
+  const bom = '\uFEFF';
+  const lines = [
+    'NationalID,AdmissionResult,AssignedTrack,AssignedRoom,ReserveRank,ConfirmDeadline',
+    '1100400123456,ผ่านการคัดเลือก (ตัวจริง),วิทย์-คณิต,ม.4/1,,2027-04-05',
+    '1100400999999,ตัวสำรอง,ศิลป์-คำนวณ,,3,2027-04-08',
+    '1100400888888,ไม่ผ่านการคัดเลือก,,,,',
+    '1234567890123,ผ่านการคัดเลือก (ตัวจริง),วิทย์-คณิต,ม.4/2,,2027-04-05',
+  ];
+  const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', 'sample_admission_results.csv');
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Parses a single CSV line honoring quoted commas.
+ */
+function parseCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+/**
+ * Parses admission results CSV text and validates every row against Thai 13-digit checksum
+ * and existing student records.
+ */
+export function parseResultsCSV(
+  csvText: string,
+  existingIDs: Set<string>
+): { rows: CsvResultRow[]; error?: string } {
+  const cleaned = csvText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) {
+    return { rows: [], error: 'ไม่พบข้อมูลในไฟล์ CSV' };
+  }
+
+  const lines = cleaned.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    return { rows: [], error: 'ไฟล์ CSV ต้องมีแถวหัวคอลัมน์และข้อมูลอย่างน้อย 1 แถว' };
+  }
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.trim());
+  const idx = (name: string) =>
+    headers.findIndex((h) => h.toLowerCase() === name.toLowerCase());
+
+  const idIdx = idx('NationalID');
+  const resIdx = idx('AdmissionResult');
+  const trackIdx = idx('AssignedTrack');
+  const roomIdx = idx('AssignedRoom');
+  const rankIdx = idx('ReserveRank');
+  const deadlineIdx = idx('ConfirmDeadline');
+
+  if (idIdx === -1 || resIdx === -1) {
+    return {
+      rows: [],
+      error: 'ไม่พบคอลัมน์จำเป็น: ต้องมี NationalID และ AdmissionResult',
+    };
+  }
+
+  const rows: CsvResultRow[] = lines.slice(1).map((line, i) => {
+    const cols = parseCsvLine(line);
+    const rawId = sanitizeDigits(cols[idIdx] ?? '', 13);
+    const rawResult = (cols[resIdx] ?? '').trim();
+    const isSeed = isSeedTestID(rawId);
+    const realValid = validateThaiIDChecksum(rawId);
+    const isValidId = rawId.length === 13 && (realValid || (USE_MOCK_DATA && isSeed));
+    const existsInSystem = existingIDs.has(rawId);
+    const isValidResult = (ADMISSION_RESULT_OPTIONS as readonly string[]).includes(rawResult);
+
+    let validationMessage = 'พร้อมนำเข้า';
+    if (rawId.length !== 13) {
+      validationMessage = 'เลขบัตรประชาชนไม่ครบ 13 หลัก';
+    } else if (!isValidId) {
+      validationMessage = 'Check digit ไม่ถูกต้อง';
+    } else if (!existsInSystem) {
+      validationMessage = 'ไม่พบเลขบัตรนี้ในระบบ';
+    } else if (!isValidResult) {
+      validationMessage = 'ค่า AdmissionResult ไม่ตรงสเปก';
+    } else if (isSeed && !realValid) {
+      validationMessage = 'รหัสทดสอบระบบ (Seed ID)';
+    }
+
+    return {
+      rowNumber: i + 2,
+      NationalID: rawId,
+      AdmissionResult: (isValidResult ? rawResult : 'รอประกาศผล') as AdmissionResultStatus,
+      AssignedTrack: trackIdx >= 0 ? (cols[trackIdx] ?? '').trim() : '',
+      AssignedRoom: roomIdx >= 0 ? (cols[roomIdx] ?? '').trim() : '',
+      ReserveRank: rankIdx >= 0 ? (cols[rankIdx] ?? '').trim() : '',
+      ConfirmDeadline: deadlineIdx >= 0 ? (cols[deadlineIdx] ?? '').trim() : '',
+      isValidId: isValidId && isValidResult,
+      isSeedTestId: isSeed,
+      existsInSystem,
+      validationMessage,
+    };
+  });
+
+  return { rows };
+}
+
+/**
+ * Simulates client-side image compression via HTML5 Canvas.
+ * For PDF files, returns a labeled placeholder meta without failing.
+ */
+export async function compressImageWithCanvas(
+  file: File,
+  maxDimension = 1000,
+  quality = 0.72
+): Promise<{
+  fileName: string;
+  dataUrl: string;
+  originalSizeKB: number;
+  compressedSizeKB: number;
+}> {
+  const originalSizeKB = Math.max(1, Math.round(file.size / 1024));
+
+  if (!file.type.startsWith('image/')) {
+    // Non-image (e.g. PDF): read as simulated reference dataURL label
+    return {
+      fileName: file.name,
+      dataUrl: `mock-doc://pdf/${encodeURIComponent(file.name)}`,
+      originalSizeKB,
+      compressedSizeKB: originalSizeKB,
+    };
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width >= height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('ไม่สามารถสร้าง Canvas สำหรับบีบอัดรูปได้'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const compressedBytes = Math.round((dataUrl.length * 3) / 4);
+        const compressedSizeKB = Math.max(1, Math.round(compressedBytes / 1024));
+        resolve({
+          fileName: file.name,
+          dataUrl,
+          originalSizeKB,
+          compressedSizeKB,
+        });
+      };
+      img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่ถูกต้องหรือเสียหาย'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ได้'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Formats ISO date/timestamp cleanly in Thai Buddhist Era style.
+ */
+export function formatThaiDateTime(isoString?: string): string {
+  if (!isoString) return '-';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return new Intl.DateTimeFormat('th-TH', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export function formatThaiDateOnly(dateStr?: string): string {
+  if (!dateStr) return '-';
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return dateStr;
+  return new Intl.DateTimeFormat('th-TH', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(date);
+}
+
+export function nowTimestampString(): string {
+  return new Date().toISOString();
+}
