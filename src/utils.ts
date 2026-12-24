@@ -4,7 +4,6 @@ import {
   CsvResultRow,
   SEED_TEST_IDS,
   StudentRecord,
-  USE_MOCK_DATA,
 } from './types';
 
 /**
@@ -43,13 +42,13 @@ export function isSeedTestID(id: string): boolean {
 }
 
 /**
- * Validates either a real Thai checksum ID or one of the 3 explicit mock seed test IDs
- * when USE_MOCK_DATA is enabled.
+ * Validates either a real Thai checksum ID or one of the 3 explicit seed test IDs
+ * (matching gas/Code.gs isValidThaiId_). Remove isSeedTestID check before real public launch.
  */
 export function isValidThaiIDForApp(id: string): boolean {
   const digits = id.replace(/\D/g, '');
   if (!/^\d{13}$/.test(digits)) return false;
-  if (USE_MOCK_DATA && isSeedTestID(digits)) return true;
+  if (isSeedTestID(digits)) return true;
   return validateThaiIDChecksum(digits);
 }
 
@@ -248,7 +247,7 @@ export function parseResultsCSV(
     const rawResult = (cols[resIdx] ?? '').trim();
     const isSeed = isSeedTestID(rawId);
     const realValid = validateThaiIDChecksum(rawId);
-    const isValidId = rawId.length === 13 && (realValid || (USE_MOCK_DATA && isSeed));
+    const isValidId = rawId.length === 13 && (realValid || isSeed);
     const existsInSystem = existingIDs.has(rawId);
     const isValidResult = (ADMISSION_RESULT_OPTIONS as readonly string[]).includes(rawResult);
 
