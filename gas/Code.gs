@@ -42,6 +42,7 @@ var STUDENT_HEADERS = [
   'AdmissionResult', 'AssignedTrack', 'AssignedRoom', 'ReserveRank', 'ConfirmDeadline',
   'UpdatedAt',
   'Ethnicity', 'PrevSchoolProvince', 'HouseCode',
+  'TrackChoice2', 'TrackChoice3', 'TrackChoice4',
 ];
 
 var LOG_HEADERS = [
@@ -53,10 +54,21 @@ var ADMIN_HEADERS = ['Username', 'Salt', 'PasswordHash', 'Role'];
 
 var EDITABLE_BY_ADMIN = [
   'Prefix', 'FirstName', 'LastName', 'BirthDate', 'Gender', 'Ethnicity', 'Nationality', 'Religion',
-  'Level', 'ApplyType', 'TrackChoice', 'Phone', 'PrevSchool', 'PrevSchoolProvince', 'GPAX', 'DocType', 'HouseCode',
+  'Level', 'ApplyType', 'TrackChoice', 'TrackChoice2', 'TrackChoice3', 'TrackChoice4',
+  'Phone', 'PrevSchool', 'PrevSchoolProvince', 'GPAX', 'DocType', 'HouseCode',
   'HouseNo', 'Moo', 'Road', 'SubDistrict', 'District', 'Province', 'PostalCode',
   'Status_S1', 'Remark_S1', 'Status_S2', 'Remark_S2', 'Status_S3', 'Remark_S3',
   'AdmissionResult', 'AssignedTrack', 'AssignedRoom', 'ReserveRank', 'ConfirmDeadline',
+];
+
+var VALID_M4_TRACKS = [
+  'วิทยาศาสตร์ และคณิตศาสตร์',
+  'วิทยาศาสตร์ และเทคโนโลยี',
+  'ภาษาอังกฤษ',
+  'ภาษาจีน',
+  'ภาษาไทย และสังคมศึกษา',
+  'อาชีพ',
+  'ทั่วไป',
 ];
 
 var VALID_STEP_STATUSES = [
@@ -388,6 +400,9 @@ function handleCheckStatus_(payload) {
     Level: record.Level,
     ApplyType: record.ApplyType,
     TrackChoice: record.TrackChoice,
+    TrackChoice2: record.TrackChoice2 || '',
+    TrackChoice3: record.TrackChoice3 || '',
+    TrackChoice4: record.TrackChoice4 || '',
     SubmittedAt_S1: record.SubmittedAt_S1,
     Status_S1: record.Status_S1 || 'ยังไม่ได้ดำเนินการ',
     Remark_S1: record.Remark_S1 || '',
@@ -428,16 +443,63 @@ function handleSubmitStep1_(payload) {
     return { ok: false, error: 'VALIDATION_ERROR', message: 'กรุณาติ๊กยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร' };
   }
 
+  var reqLevel = str_(payload.Level);
+  var reqApplyType = str_(payload.ApplyType);
+  var isQuotaM4 = reqLevel === 'ม.4' && reqApplyType === 'โควตา';
+  var isGeneralM4 = reqLevel === 'ม.4' && reqApplyType === 'รอบทั่วไป';
+
+  var resolvedTrack1 = 'ไม่ต้องเลือกแผนการเรียน';
+  var resolvedTrack2 = '';
+  var resolvedTrack3 = '';
+  var resolvedTrack4 = '';
+
+  if (isGeneralM4) {
+    var ranked = [
+      str_(payload.TrackChoice),
+      str_(payload.TrackChoice2),
+      str_(payload.TrackChoice3),
+      str_(payload.TrackChoice4),
+    ];
+    var seenTracks = {};
+    for (var ti = 0; ti < ranked.length; ti++) {
+      var tk = ranked[ti];
+      if (!tk || VALID_M4_TRACKS.indexOf(tk) === -1) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'ผู้สมัคร ม.4 รอบทั่วไป กรุณาเลือกแผนการเรียนให้ครบทั้ง 4 อันดับ',
+        };
+      }
+      if (seenTracks[tk]) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'ไม่สามารถเลือกแผนการเรียนซ้ำกันได้ กรุณาตรวจสอบทั้ง 4 อันดับ',
+        };
+      }
+      seenTracks[tk] = true;
+    }
+    resolvedTrack1 = ranked[0];
+    resolvedTrack2 = ranked[1];
+    resolvedTrack3 = ranked[2];
+    resolvedTrack4 = ranked[3];
+  } else if (reqLevel === 'ม.4' && !isQuotaM4) {
+    resolvedTrack1 = str_(payload.TrackChoice) || 'ไม่ต้องเลือกแผนการเรียน';
+  }
+
   // 1) อัปโหลดไฟล์เข้า Google Drive นอก LockService เพื่อไม่ให้บล็อกผู้สมัครคนอื่น
+  // (ผู้สมัคร ม.4 ประเภทโควตาไม่ต้องอัปโหลดไฟล์ในขั้นตอนที่ 1)
   var photoUrl = '';
   var docUrl = '';
   var specialUrl = '';
-  try {
-    photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
-    docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
-    specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
-  } catch (uploadErr) {
-    return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
+  if (!isQuotaM4) {
+    try {
+      photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
+      docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
+      specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
+    } catch (uploadErr) {
+      return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
+    }
   }
 
   // 2) ล็อกเฉพาะช่วงสั้น ๆ (~0.2–0.4 วิ) สำหรับอ่าน/เขียนแถวใน Google Sheets เท่านั้น
@@ -466,14 +528,17 @@ function handleSubmitStep1_(payload) {
         Nationality: str_(payload.Nationality || current.Nationality || 'ไทย'),
         Ethnicity: str_(payload.Ethnicity || current.Ethnicity || 'ไทย'),
         Religion: str_(payload.Religion || current.Religion || 'พุทธ'),
-        Level: str_(payload.Level),
-        ApplyType: str_(payload.ApplyType),
-        TrackChoice: str_(payload.TrackChoice),
+        Level: reqLevel,
+        ApplyType: reqApplyType,
+        TrackChoice: resolvedTrack1,
+        TrackChoice2: resolvedTrack2,
+        TrackChoice3: resolvedTrack3,
+        TrackChoice4: resolvedTrack4,
         Phone: str_(payload.Phone),
         PrevSchool: str_(payload.PrevSchool),
         PrevSchoolProvince: str_(payload.PrevSchoolProvince || current.PrevSchoolProvince || ''),
         GPAX: str_(payload.GPAX),
-        DocType: str_(payload.DocType),
+        DocType: isQuotaM4 ? '' : str_(payload.DocType),
         HouseCode: houseCode || current.HouseCode || '',
         HouseNo: str_(payload.HouseNo || current.HouseNo || ''),
         Moo: str_(payload.Moo !== undefined ? payload.Moo : current.Moo || ''),
@@ -482,9 +547,9 @@ function handleSubmitStep1_(payload) {
         District: str_(payload.District || current.District || ''),
         Province: str_(payload.Province || current.Province || ''),
         PostalCode: sanitizeDigits_(payload.PostalCode || current.PostalCode || '', 5),
-        PhotoURL: photoUrl || current.PhotoURL || '',
-        DocURL: docUrl || current.DocURL || '',
-        SpecialDocURL: specialUrl || current.SpecialDocURL || '',
+        PhotoURL: isQuotaM4 ? '' : (photoUrl || current.PhotoURL || ''),
+        DocURL: isQuotaM4 ? '' : (docUrl || current.DocURL || ''),
+        SpecialDocURL: isQuotaM4 ? '' : (specialUrl || current.SpecialDocURL || ''),
         ConsentPDPA: 'true',
         SubmittedAt_S1: now,
         Status_S1: 'รอตรวจสอบ',
@@ -507,14 +572,17 @@ function handleSubmitStep1_(payload) {
       Nationality: str_(payload.Nationality || 'ไทย'),
       Ethnicity: str_(payload.Ethnicity || 'ไทย'),
       Religion: str_(payload.Religion || 'พุทธ'),
-      Level: str_(payload.Level),
-      ApplyType: str_(payload.ApplyType),
-      TrackChoice: str_(payload.TrackChoice),
+      Level: reqLevel,
+      ApplyType: reqApplyType,
+      TrackChoice: resolvedTrack1,
+      TrackChoice2: resolvedTrack2,
+      TrackChoice3: resolvedTrack3,
+      TrackChoice4: resolvedTrack4,
       Phone: str_(payload.Phone),
       PrevSchool: str_(payload.PrevSchool),
       PrevSchoolProvince: str_(payload.PrevSchoolProvince),
       GPAX: str_(payload.GPAX),
-      DocType: str_(payload.DocType),
+      DocType: isQuotaM4 ? '' : str_(payload.DocType),
       HouseCode: houseCode,
       HouseNo: str_(payload.HouseNo),
       Moo: str_(payload.Moo),
@@ -523,9 +591,9 @@ function handleSubmitStep1_(payload) {
       District: str_(payload.District),
       Province: str_(payload.Province),
       PostalCode: sanitizeDigits_(payload.PostalCode || '', 5),
-      PhotoURL: photoUrl || '',
-      DocURL: docUrl || '',
-      SpecialDocURL: specialUrl || '',
+      PhotoURL: isQuotaM4 ? '' : (photoUrl || ''),
+      DocURL: isQuotaM4 ? '' : (docUrl || ''),
+      SpecialDocURL: isQuotaM4 ? '' : (specialUrl || ''),
       ConsentPDPA: 'true',
       SubmittedAt_S1: now,
       Status_S1: 'รอตรวจสอบ',

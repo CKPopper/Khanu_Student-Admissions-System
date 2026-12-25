@@ -4,6 +4,7 @@ import {
   APPLY_TYPES_M1,
   APPLY_TYPES_M4,
   LevelOption,
+  NO_TRACK_LABEL,
   SCHOOL_INFO,
   StudentRecord,
   TRACK_OPTIONS_M1,
@@ -71,7 +72,10 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({ students, onJump
     const m4ByZone = buildOrderedGroups(m4, 'ApplyType', APPLY_TYPES_M4);
 
     const m1ByTrack = buildOrderedGroups(m1, 'TrackChoice', TRACK_OPTIONS_M1);
-    const m4ByTrack = buildOrderedGroups(m4, 'TrackChoice', TRACK_OPTIONS_M4);
+    const m4ByTrack = buildOrderedGroups(m4, 'TrackChoice', [
+      ...TRACK_OPTIONS_M4,
+      NO_TRACK_LABEL,
+    ]);
 
     // แยกตามอำเภอ (เฉพาะผู้กรอกข้อมูลขั้นที่ 2 แล้ว)
     const districtMap = new Map<string, { m1: number; m4: number }>();
@@ -370,8 +374,8 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({ students, onJump
           'bg-[#4B236E]'
         )}
         {renderBarRows(
-          'ม.4 แยกตามแผนการเรียน',
-          'เทียบจำนวนผู้สมัครแต่ละแผนการเรียน',
+          'ม.4 แยกตามแผนการเรียน (อันดับที่ 1)',
+          'รอบทั่วไปนับตามแผนอันดับที่ 1 และแยกกลุ่มโควตา (ไม่ต้องเลือกแผน)',
           stats.m4ByTrack,
           stats.m4Count,
           'bg-[#7C4BA6]'

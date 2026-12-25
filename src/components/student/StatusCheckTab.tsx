@@ -13,7 +13,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useMockStore } from '../../mockStore';
-import { SCHOOL_INFO, StatusCheckResponse, StepStatus, StudentTab } from '../../types';
+import {
+  getRankedTracks,
+  NO_TRACK_LABEL,
+  SCHOOL_INFO,
+  StatusCheckResponse,
+  StepStatus,
+  StudentTab,
+} from '../../types';
 import {
   formatThaiDateOnly,
   formatThaiDateTime,
@@ -247,9 +254,37 @@ export const StatusCheckTab: React.FC = () => {
                   <span>ระดับชั้น {result.Level}</span>
                   <span aria-hidden="true">·</span>
                   <span>{result.ApplyType}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>แผนการเรียน {result.TrackChoice}</span>
+                  {(() => {
+                    const ranks = getRankedTracks(result);
+                    if (ranks.length === 0) {
+                      return (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{NO_TRACK_LABEL}</span>
+                        </>
+                      );
+                    }
+                    if (ranks.length === 1) {
+                      return (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>แผนการเรียน {ranks[0]}</span>
+                        </>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
+                {(() => {
+                  const ranks = getRankedTracks(result);
+                  if (ranks.length <= 1) return null;
+                  return (
+                    <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                      แผนการเรียน:{' '}
+                      {ranks.map((name, i) => `อันดับ ${i + 1} ${name}`).join(' · ')}
+                    </p>
+                  );
+                })()}
               </div>
               <div className="flex items-center gap-1.5 text-xs text-slate-500 shrink-0">
                 <EyeOff className="w-3.5 h-3.5" />

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Download,
   Eraser,
@@ -20,11 +22,14 @@ import { useMockStore } from '../../mockStore';
 import {
   APPLY_TYPES_M4,
   DocTypeOption,
+  getRankedTracks,
+  isM4General,
+  isM4Quota,
   LevelOption,
+  NO_TRACK_LABEL,
   PREFIX_OPTIONS,
   SCHOOL_INFO,
   StudentRecord,
-  TRACK_OPTIONS_M1,
   TRACK_OPTIONS_M4,
   UploadedFileMeta,
 } from '../../types';
@@ -165,9 +170,18 @@ export const Step1FormTab: React.FC = () => {
     'นอกเขตพื้นที่บริการ'
   );
   const [m4ApplyType, setM4ApplyType] = useState<string>(APPLY_TYPES_M4[0]);
-  const [trackChoice, setTrackChoice] = useState<string>(TRACK_OPTIONS_M4[0]);
+  const [rankedTracks, setRankedTracks] = useState<[string, string, string, string]>([
+    '',
+    '',
+    '',
+    '',
+  ]);
   const [docType, setDocType] = useState<DocTypeOption>('ปพ.1');
   const [consentPDPA, setConsentPDPA] = useState(false);
+
+  const isQuotaM4 = isM4Quota(level, m4ApplyType);
+  const isGeneralM4 = isM4General(level, m4ApplyType);
+  const filledTrackCount = rankedTracks.filter((t) => t.trim().length > 0).length;
 
   // File uploads
   const [photoMeta, setPhotoMeta] = useState<UploadedFileMeta | undefined>();
@@ -311,18 +325,24 @@ export const Step1FormTab: React.FC = () => {
           ? 'ในเขตพื้นที่บริการ'
           : 'นอกเขตพื้นที่บริการ'
       );
-      setTrackChoice(TRACK_OPTIONS_M1[0]);
+      setRankedTracks(['', '', '', '']);
     } else {
-      setM4ApplyType(
-        (APPLY_TYPES_M4 as readonly string[]).includes(existing.ApplyType)
-          ? existing.ApplyType
-          : APPLY_TYPES_M4[0]
-      );
-      setTrackChoice(
-        (TRACK_OPTIONS_M4 as readonly string[]).includes(existing.TrackChoice)
-          ? existing.TrackChoice
-          : TRACK_OPTIONS_M4[0]
-      );
+      const nextApplyType = (APPLY_TYPES_M4 as readonly string[]).includes(existing.ApplyType)
+        ? existing.ApplyType
+        : APPLY_TYPES_M4[0];
+      setM4ApplyType(nextApplyType);
+      const validM4 = TRACK_OPTIONS_M4 as readonly string[];
+      const pick = (v?: string) => (v && validM4.includes(v) ? v : '');
+      if (nextApplyType === 'รอบทั่วไป') {
+        setRankedTracks([
+          pick(existing.TrackChoice),
+          pick(existing.TrackChoice2),
+          pick(existing.TrackChoice3),
+          pick(existing.TrackChoice4),
+        ]);
+      } else {
+        setRankedTracks(['', '', '', '']);
+      }
     }
 
     setPhone(existing.Phone);
@@ -359,7 +379,7 @@ export const Step1FormTab: React.FC = () => {
   const handleLevelChange = (nextLevel: LevelOption) => {
     setLevel(nextLevel);
     if (nextLevel === 'ม.1') {
-      setTrackChoice(TRACK_OPTIONS_M1[0]);
+      setRankedTracks(['', '', '', '']);
       if (addressCompleteForZone) {
         setM1ServiceArea(
           addressInM1ServiceArea ? 'ในเขตพื้นที่บริการ' : 'นอกเขตพื้นที่บริการ'
@@ -367,8 +387,39 @@ export const Step1FormTab: React.FC = () => {
       }
     } else {
       setM4ApplyType(APPLY_TYPES_M4[0]);
-      setTrackChoice(TRACK_OPTIONS_M4[0]);
+      setRankedTracks(['', '', '', '']);
     }
+  };
+
+  const handleM4ApplyTypeChange = (nextType: string) => {
+    setM4ApplyType(nextType);
+    if (nextType === 'โควตา') {
+      setRankedTracks(['', '', '', '']);
+    }
+  };
+
+  const handleRankedTrackChange = (index: number, value: string) => {
+    setRankedTracks((prev) => {
+      const next: [string, string, string, string] = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const handleMoveRankedTrack = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target > 3) return;
+    setRankedTracks((prev) => {
+      const next: [string, string, string, string] = [...prev];
+      const temp = next[index];
+      next[index] = next[target];
+      next[target] = temp;
+      return next;
+    });
+  };
+
+  const handleClearRankedTracks = () => {
+    setRankedTracks(['', '', '', '']);
   };
 
   const handlePostalCodeChange = (rawVal: string) => {
@@ -512,6 +563,16 @@ export const Step1FormTab: React.FC = () => {
       setErrorMsg('กรุณากรอกรหัสไปรษณีย์ให้ครบ 5 หลัก');
       return;
     }
+    if (isGeneralM4) {
+      if (rankedTracks.some((t) => !t)) {
+        setErrorMsg('ผู้สมัคร ม.4 รอบทั่วไป กรุณาเลือกแผนการเรียนให้ครบทั้ง 4 อันดับ');
+        return;
+      }
+      if (new Set(rankedTracks).size !== 4) {
+        setErrorMsg('ไม่สามารถเลือกแผนการเรียนซ้ำกันได้ กรุณาตรวจสอบทั้ง 4 อันดับ');
+        return;
+      }
+    }
     if (!consentPDPA) {
       setErrorMsg('กรุณาทำเครื่องหมายยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร');
       return;
@@ -519,8 +580,7 @@ export const Step1FormTab: React.FC = () => {
 
     const resolvedApplyType =
       level === 'ม.1' ? `รอบทั่วไป (${m1ServiceArea})` : m4ApplyType;
-    const resolvedTrackChoice =
-      level === 'ม.1' ? TRACK_OPTIONS_M1[0] : trackChoice;
+    const resolvedTrackChoice = isGeneralM4 ? rankedTracks[0] : NO_TRACK_LABEL;
 
     setSubmitting(true);
     const res = await submitStep1({
@@ -536,6 +596,9 @@ export const Step1FormTab: React.FC = () => {
       Level: level,
       ApplyType: resolvedApplyType,
       TrackChoice: resolvedTrackChoice,
+      TrackChoice2: isGeneralM4 ? rankedTracks[1] : '',
+      TrackChoice3: isGeneralM4 ? rankedTracks[2] : '',
+      TrackChoice4: isGeneralM4 ? rankedTracks[3] : '',
       Phone: phone,
       PrevSchool: prevSchool,
       PrevSchoolProvince: prevSchoolProvince,
@@ -549,9 +612,9 @@ export const Step1FormTab: React.FC = () => {
       District: district,
       Province: province,
       PostalCode: postalCode,
-      PhotoMeta: photoMeta,
-      DocMeta: docMeta,
-      SpecialDocMeta: specialDocMeta,
+      PhotoMeta: isQuotaM4 ? undefined : photoMeta,
+      DocMeta: isQuotaM4 ? undefined : docMeta,
+      SpecialDocMeta: isQuotaM4 ? undefined : specialDocMeta,
       ConsentPDPA: consentPDPA,
     });
     setSubmitting(false);
@@ -806,11 +869,34 @@ export const Step1FormTab: React.FC = () => {
               <dd className="font-medium text-slate-900 mt-0.5">{submittedRecord.ApplyType}</dd>
             </div>
             {submittedRecord.Level === 'ม.4' && (
-              <div>
+              <div className={isM4General(submittedRecord.Level, submittedRecord.ApplyType) ? 'sm:col-span-2' : ''}>
                 <dt className="text-xs text-slate-500">แผนการเรียนที่เลือก</dt>
-                <dd className="font-medium text-slate-900 mt-0.5">
-                  {submittedRecord.TrackChoice}
-                </dd>
+                {(() => {
+                  const ranks = getRankedTracks(submittedRecord);
+                  if (ranks.length === 0) {
+                    return (
+                      <dd className="font-medium text-slate-700 mt-0.5">{NO_TRACK_LABEL}</dd>
+                    );
+                  }
+                  if (ranks.length === 1) {
+                    return <dd className="font-medium text-slate-900 mt-0.5">{ranks[0]}</dd>;
+                  }
+                  return (
+                    <dd className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {ranks.map((name, i) => (
+                        <div
+                          key={`${i}-${name}`}
+                          className="flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                        >
+                          <span className="w-5 h-5 rounded-full bg-[#4B236E] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                            {i + 1}
+                          </span>
+                          <span>{name}</span>
+                        </div>
+                      ))}
+                    </dd>
+                  );
+                })()}
               </div>
             )}
             <div>
@@ -836,7 +922,11 @@ export const Step1FormTab: React.FC = () => {
             </div>
             <div>
               <dt className="text-xs text-slate-500">เอกสารประกอบที่ใช้</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{submittedRecord.DocType}</dd>
+              <dd className="font-medium text-slate-900 mt-0.5">
+                {isM4Quota(submittedRecord.Level, submittedRecord.ApplyType)
+                  ? 'ไม่ต้องอัปโหลดในขั้นตอนที่ 1'
+                  : submittedRecord.DocType || '-'}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">รหัสประจำบ้าน</dt>
@@ -1633,7 +1723,7 @@ export const Step1FormTab: React.FC = () => {
               ) : (
                 <select
                   value={m4ApplyType}
-                  onChange={(e) => setM4ApplyType(e.target.value)}
+                  onChange={(e) => handleM4ApplyTypeChange(e.target.value)}
                   className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
                 >
                   {APPLY_TYPES_M4.map((opt) => (
@@ -1645,54 +1735,70 @@ export const Step1FormTab: React.FC = () => {
               )}
             </div>
 
-            {/* แผนการเรียน (ล็อกสำหรับ ม.1 / เลือก 7 แผนสำหรับ ม.4) */}
+            {/* แผนการเรียน (ล็อกสำหรับ ม.1 และ ม.4 โควตา / แจ้งไปเลือก 4 อันดับสำหรับ ม.4 รอบทั่วไป) */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 แผนการเรียน
               </label>
-              {level === 'ม.1' ? (
+              {isGeneralM4 ? (
+                <a
+                  href="#m4-ranked-tracks-section"
+                  className="h-11 px-3 rounded-lg border border-[#DDD1EB] bg-[#F5F0FA] text-[#4B236E] text-sm font-medium flex items-center justify-between hover:bg-[#EDE4F7] transition-colors"
+                >
+                  <span>เลือก 4 อันดับ ({filledTrackCount}/4)</span>
+                  <ArrowDown className="w-3.5 h-3.5 shrink-0" />
+                </a>
+              ) : (
                 <div className="h-11 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-sm flex items-center justify-between">
-                  <span>ไม่ต้องเลือกแผนการเรียน</span>
+                  <span className="truncate">{NO_TRACK_LABEL}</span>
                   <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 </div>
-              ) : (
-                <select
-                  value={trackChoice}
-                  onChange={(e) => setTrackChoice(e.target.value)}
-                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
-                >
-                  {TRACK_OPTIONS_M4.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
               )}
             </div>
 
-            {/* เอกสารผลการเรียน */}
+            {/* เอกสารผลการเรียน (ล็อกสำหรับ ม.4 โควตา) */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 เอกสารผลการเรียน
               </label>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
-                {(['ปพ.1', 'ปพ.7'] as DocTypeOption[]).map((dt) => (
-                  <button
-                    key={dt}
-                    type="button"
-                    onClick={() => setDocType(dt)}
-                    className={`rounded-md text-sm font-medium transition-colors ${
-                      docType === dt
-                        ? 'bg-white text-[#4B236E] shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {dt}
-                  </button>
-                ))}
-              </div>
+              {isQuotaM4 ? (
+                <div className="h-11 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-sm flex items-center justify-between">
+                  <span className="truncate">ไม่ต้องแนบเอกสารในขั้นนี้</span>
+                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
+                  {(['ปพ.1', 'ปพ.7'] as DocTypeOption[]).map((dt) => (
+                    <button
+                      key={dt}
+                      type="button"
+                      onClick={() => setDocType(dt)}
+                      className={`rounded-md text-sm font-medium transition-colors ${
+                        docType === dt
+                          ? 'bg-white text-[#4B236E] shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {dt}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
+
+          {/* หมายเหตุเมื่อเลือก ม.4 ประเภทโควตา */}
+          {isQuotaM4 && (
+            <div className="rounded-xl bg-[#F5F0FA] border border-[#DDD1EB] p-3.5 flex items-start gap-2.5 text-sm text-[#361752]">
+              <Lock className="w-4 h-4 text-[#4B236E] mt-0.5 shrink-0" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">ประเภทโควตา (ม.4) ระบบล็อกข้ามการเลือกแผนและอัปโหลดไฟล์</p>
+                <p className="text-xs text-[#4B236E]/90 leading-relaxed">
+                  ผู้สมัคร ม.4 ประเภทโควตา ไม่ต้องเลือกแผนการเรียน และไม่ต้องอัปโหลดรูปถ่ายหรือเอกสารในขั้นตอนที่ 1 สามารถตรวจสอบข้อมูลและกดยืนยันส่งใบสมัครได้ทันที
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* 1.5.1 เขตพื้นที่บริการ สำหรับ ม.1 */}
           {level === 'ม.1' && (
@@ -1757,47 +1863,222 @@ export const Step1FormTab: React.FC = () => {
           )}
         </section>
 
-        {/* Section 3: File Uploads */}
+        {/* Dedicated Section: M.4 General 4-Rank Study Track Selection */}
+        {isGeneralM4 && (
+          <section
+            id="m4-ranked-tracks-section"
+            className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5 scroll-mt-24"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  เลือกแผนการเรียน 4 อันดับ (สำหรับ ม.4 รอบทั่วไป)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  กรุณาเรียงลำดับแผนการเรียนที่ต้องการเข้าศึกษาให้ครบทั้ง 4 อันดับ โดยห้ามเลือกซ้ำกัน สามารถกดปุ่มขึ้น/ลงเพื่อสลับอันดับได้
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${
+                    filledTrackCount === 4
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  เลือกแล้ว {filledTrackCount} / 4 อันดับ
+                </span>
+                {filledTrackCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearRankedTracks}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span>ล้างทั้งหมด</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {([0, 1, 2, 3] as const).map((rankIdx) => {
+                const value = rankedTracks[rankIdx];
+                return (
+                  <div
+                    key={rankIdx}
+                    className={`rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 transition-colors ${
+                      value
+                        ? 'bg-[#F5F0FA]/60 border-[#DDD1EB]'
+                        : 'bg-slate-50/60 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 sm:w-44 shrink-0">
+                      <span
+                        className={`w-8 h-8 rounded-full text-sm font-bold flex items-center justify-center shrink-0 ${
+                          value
+                            ? 'bg-[#4B236E] text-white'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {rankIdx + 1}
+                      </span>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          อันดับที่ {rankIdx + 1}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {rankIdx === 0 ? 'แผนหลักที่ต้องการที่สุด' : 'แผนสำรอง'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex-1">
+                      <select
+                        value={value}
+                        onChange={(e) => handleRankedTrackChange(rankIdx, e.target.value)}
+                        aria-label={`แผนการเรียนอันดับที่ ${rankIdx + 1}`}
+                        className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                      >
+                        <option value="">-- เลือกแผนการเรียนอันดับที่ {rankIdx + 1} --</option>
+                        {TRACK_OPTIONS_M4.map((opt) => {
+                          const usedAt = rankedTracks.findIndex(
+                            (picked, idx) => idx !== rankIdx && picked === opt
+                          );
+                          const isDisabled = usedAt !== -1;
+                          return (
+                            <option key={opt} value={opt} disabled={isDisabled}>
+                              {opt}
+                              {isDisabled ? ` (เลือกในอันดับที่ ${usedAt + 1} แล้ว)` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveRankedTrack(rankIdx, -1)}
+                        disabled={rankIdx === 0}
+                        title="เลื่อนขึ้น"
+                        aria-label={`เลื่อนอันดับที่ ${rankIdx + 1} ขึ้น`}
+                        className="h-9 w-9 rounded-lg border border-slate-300 bg-white hover:border-[#4B236E] hover:text-[#4B236E] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-slate-600 transition-colors"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveRankedTrack(rankIdx, 1)}
+                        disabled={rankIdx === 3}
+                        title="เลื่อนลง"
+                        aria-label={`เลื่อนอันดับที่ ${rankIdx + 1} ลง`}
+                        className="h-9 w-9 rounded-lg border border-slate-300 bg-white hover:border-[#4B236E] hover:text-[#4B236E] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-slate-600 transition-colors"
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRankedTrackChange(rankIdx, '')}
+                        disabled={!value}
+                        title="ล้างอันดับนี้"
+                        aria-label={`ล้างแผนการเรียนอันดับที่ ${rankIdx + 1}`}
+                        className="h-9 w-9 rounded-lg border border-slate-300 bg-white hover:border-rose-400 hover:text-rose-600 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-slate-500 transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {filledTrackCount === 4 ? (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs sm:text-sm text-emerald-900 space-y-1">
+                <p className="font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>สรุปลำดับแผนการเรียนที่เลือกครบ 4 อันดับแล้ว</span>
+                </p>
+                <p className="leading-relaxed pl-5.5">
+                  {rankedTracks.map((t, idx) => `อันดับ ${idx + 1}: ${t}`).join(' · ')}
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-amber-700 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  เหลืออีก {4 - filledTrackCount} อันดับ กรุณาเลือกให้ครบทั้ง 4 อันดับก่อนกดส่งใบสมัคร
+                </span>
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* Section 3: File Uploads (Locked for M.4 Quota) */}
         <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              อัปโหลดรูปถ่ายและเอกสารประกอบ
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              รองรับไฟล์รูปภาพและเอกสาร PDF (ขนาดไม่เกิน 4 เมกะไบต์ต่อไฟล์ ระบบจะย่อขนาดรูปภาพให้อัตโนมัติ)
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                อัปโหลดรูปถ่ายและเอกสารประกอบ
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isQuotaM4
+                  ? 'ปิดการใช้งานชั่วคราวสำหรับผู้สมัครระดับชั้น ม.4 ประเภทโควตา'
+                  : 'รองรับไฟล์รูปภาพและเอกสาร PDF (ขนาดไม่เกิน 4 เมกะไบต์ต่อไฟล์ ระบบจะย่อขนาดรูปภาพให้อัตโนมัติ)'}
+              </p>
+            </div>
+            {isQuotaM4 && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1">
+                <Lock className="w-3.5 h-3.5" />
+                <span>ล็อกไว้ (ไม่ต้องอัปโหลดไฟล์)</span>
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <FileUploadBox
-              label="รูปถ่ายหน้าตรง"
-              hint="ชุดนักเรียน พื้นหลังสีสุภาพ ชัดเจน"
-              meta={photoMeta}
-              busy={compressingField === 'photo'}
-              onPick={(f) => void handleFileChange('photo', f)}
-              onClear={() => setPhotoMeta(undefined)}
-              accept="image/*"
-            />
-            <FileUploadBox
-              label={`เอกสาร ${docType}`}
-              hint={docType === 'ปพ.1' ? 'ระเบียนแสดงผลการเรียน' : 'ใบรับรองความเป็นนักเรียน'}
-              meta={docMeta}
-              busy={compressingField === 'doc'}
-              onPick={(f) => void handleFileChange('doc', f)}
-              onClear={() => setDocMeta(undefined)}
-              accept="image/*,application/pdf"
-            />
-            {/* 1.6 เอกสารเพิ่มเติม */}
-            <FileUploadBox
-              label="เอกสารเพิ่มเติม (ไม่บังคับ)"
-              hint="เช่น ใบเปลี่ยนชื่อ-สกุล เกียรติบัตรผลงาน หรือหลักฐานประกอบการสมัครอื่นๆ"
-              meta={specialDocMeta}
-              busy={compressingField === 'special'}
-              onPick={(f) => void handleFileChange('special', f)}
-              onClear={() => setSpecialDocMeta(undefined)}
-              accept="image/*,application/pdf"
-            />
-          </div>
+          {isQuotaM4 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 sm:p-8 text-center space-y-2">
+              <div className="w-11 h-11 mx-auto rounded-full bg-slate-200/80 text-slate-500 flex items-center justify-center">
+                <Lock className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-semibold text-slate-800">
+                ผู้สมัคร ม.4 ประเภท &ldquo;โควตา&rdquo; ไม่ต้องอัปโหลดไฟล์ในขั้นตอนนี้
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                ระบบล็อกส่วนอัปโหลดรูปถ่ายและเอกสารประกอบไว้ให้อัตโนมัติ เพื่อลดความยุ่งยากในการสมัคร สามารถตรวจสอบความยินยอมด้านล่างแล้วกดส่งใบสมัครได้ทันที
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <FileUploadBox
+                label="รูปถ่ายหน้าตรง"
+                hint="ชุดนักเรียน พื้นหลังสีสุภาพ ชัดเจน"
+                meta={photoMeta}
+                busy={compressingField === 'photo'}
+                onPick={(f) => void handleFileChange('photo', f)}
+                onClear={() => setPhotoMeta(undefined)}
+                accept="image/*"
+              />
+              <FileUploadBox
+                label={`เอกสาร ${docType}`}
+                hint={docType === 'ปพ.1' ? 'ระเบียนแสดงผลการเรียน' : 'ใบรับรองความเป็นนักเรียน'}
+                meta={docMeta}
+                busy={compressingField === 'doc'}
+                onPick={(f) => void handleFileChange('doc', f)}
+                onClear={() => setDocMeta(undefined)}
+                accept="image/*,application/pdf"
+              />
+              {/* 1.6 เอกสารเพิ่มเติม */}
+              <FileUploadBox
+                label="เอกสารเพิ่มเติม (ไม่บังคับ)"
+                hint="เช่น ใบเปลี่ยนชื่อ-สกุล เกียรติบัตรผลงาน หรือหลักฐานประกอบการสมัครอื่นๆ"
+                meta={specialDocMeta}
+                busy={compressingField === 'special'}
+                onPick={(f) => void handleFileChange('special', f)}
+                onClear={() => setSpecialDocMeta(undefined)}
+                accept="image/*,application/pdf"
+              />
+            </div>
+          )}
         </section>
 
         {/* Consent & Submit */}

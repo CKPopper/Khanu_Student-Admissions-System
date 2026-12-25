@@ -1,6 +1,12 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import { SCHOOL_INFO, StudentRecord } from '../types';
+import {
+  getRankedTracks,
+  isM4Quota,
+  NO_TRACK_LABEL,
+  SCHOOL_INFO,
+  StudentRecord,
+} from '../types';
 import { formatThaiDateOnly, formatThaiDateTime, formatThaiID } from '../utils';
 
 function makeEl<K extends keyof HTMLElementTagNameMap>(
@@ -200,7 +206,12 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
   );
   addField(grid, 'ประเภทการสมัคร', record.ApplyType);
   if (record.Level === 'ม.4') {
-    addField(grid, 'แผนการเรียนที่เลือก', record.TrackChoice, { fullWidth: true });
+    const ranks = getRankedTracks(record);
+    const trackDisplay =
+      ranks.length > 1
+        ? ranks.map((t, i) => `อันดับ ${i + 1}: ${t}`).join('  |  ')
+        : ranks[0] || NO_TRACK_LABEL;
+    addField(grid, 'แผนการเรียนที่เลือก', trackDisplay, { fullWidth: true });
   }
   addField(
     grid,
@@ -209,7 +220,13 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
   );
   addField(grid, 'ผลการเรียนเฉลี่ยสะสม', record.GPAX || '-');
   addField(grid, 'เบอร์โทรศัพท์ติดต่อ', record.Phone || '-');
-  addField(grid, 'เอกสารประกอบที่ใช้', record.DocType || '-');
+  addField(
+    grid,
+    'เอกสารประกอบที่ใช้',
+    isM4Quota(record.Level, record.ApplyType)
+      ? 'ไม่ต้องอัปโหลดในขั้นตอนที่ 1'
+      : record.DocType || '-'
+  );
   addField(grid, 'รหัสประจำบ้าน', record.HouseCode || '-', { mono: true });
   addField(grid, 'สถานะเอกสารขั้นที่ 1', record.Status_S1 || 'รอตรวจสอบ');
   addField(grid, 'ที่อยู่ตามทะเบียนบ้าน', fullAddress || '-', { fullWidth: true });

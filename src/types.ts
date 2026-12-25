@@ -50,6 +50,9 @@ export interface StudentRecord {
   Level: LevelOption;
   ApplyType: string;
   TrackChoice: string;
+  TrackChoice2?: string;
+  TrackChoice3?: string;
+  TrackChoice4?: string;
   Phone: string;
   PrevSchool: string;
   PrevSchoolProvince: string;
@@ -168,6 +171,9 @@ export interface StatusCheckResponse {
   Level: LevelOption;
   ApplyType: string;
   TrackChoice: string;
+  TrackChoice2?: string;
+  TrackChoice3?: string;
+  TrackChoice4?: string;
   SubmittedAt_S1: string;
   Status_S1: StepStatus;
   Remark_S1: string;
@@ -223,6 +229,32 @@ export const TRACK_OPTIONS_M4 = [
   'อาชีพ',
   'ทั่วไป',
 ];
+
+export const NO_TRACK_LABEL = 'ไม่ต้องเลือกแผนการเรียน';
+
+export function isM4Quota(level: string, applyType: string): boolean {
+  return level === 'ม.4' && applyType === 'โควตา';
+}
+
+export function isM4General(level: string, applyType: string): boolean {
+  return level === 'ม.4' && applyType === 'รอบทั่วไป';
+}
+
+export function getRankedTracks(record: {
+  TrackChoice?: string;
+  TrackChoice2?: string;
+  TrackChoice3?: string;
+  TrackChoice4?: string;
+}): string[] {
+  return [
+    record.TrackChoice,
+    record.TrackChoice2,
+    record.TrackChoice3,
+    record.TrackChoice4,
+  ]
+    .map((v) => (v || '').trim())
+    .filter((v) => v && v !== NO_TRACK_LABEL);
+}
 
 export const STEP_STATUS_OPTIONS: StepStatus[] = [
   'ยังไม่ได้ดำเนินการ',

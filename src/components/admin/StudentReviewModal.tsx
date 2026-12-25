@@ -11,7 +11,9 @@ import {
 import {
   ADMISSION_RESULT_OPTIONS,
   AdmissionResultStatus,
+  getRankedTracks,
   LevelOption,
+  NO_TRACK_LABEL,
   PREFIX_OPTIONS,
   STEP_STATUS_OPTIONS,
   StepStatus,
@@ -167,7 +169,9 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
     }
   };
 
-  const trackOptions = level === 'ม.1' ? TRACK_OPTIONS_M1 : TRACK_OPTIONS_M4;
+  const trackOptions =
+    level === 'ม.1' ? TRACK_OPTIONS_M1 : [NO_TRACK_LABEL, ...TRACK_OPTIONS_M4];
+  const rankedTracks = getRankedTracks(student);
 
   return (
     <div
@@ -362,6 +366,12 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
                       </option>
                     ))}
                   </select>
+                  {rankedTracks.length > 1 && (
+                    <p className="mt-1 text-[11px] text-[#4B236E] leading-relaxed">
+                      อันดับที่เลือก:{' '}
+                      {rankedTracks.map((name, i) => `${i + 1}.${name}`).join(' · ')}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">GPAX / เบอร์โทร</label>

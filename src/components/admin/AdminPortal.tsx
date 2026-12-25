@@ -22,6 +22,7 @@ import {
 import { useMockStore } from '../../mockStore';
 import {
   ADMISSION_RESULT_OPTIONS,
+  getRankedTracks,
   SCHOOL_INFO,
   STEP_STATUS_OPTIONS,
   StudentRecord,
@@ -183,7 +184,15 @@ export const AdminPortal: React.FC = () => {
     const digitsOnly = q.replace(/\D/g, '');
     return students.filter((s) => {
       if (levelFilter !== 'ALL' && s.Level !== levelFilter) return false;
-      if (trackFilter !== 'ALL' && s.TrackChoice !== trackFilter) return false;
+      if (
+        trackFilter !== 'ALL' &&
+        s.TrackChoice !== trackFilter &&
+        s.TrackChoice2 !== trackFilter &&
+        s.TrackChoice3 !== trackFilter &&
+        s.TrackChoice4 !== trackFilter
+      ) {
+        return false;
+      }
       if (
         statusFilter !== 'ALL' &&
         s.Status_S1 !== statusFilter &&
@@ -735,8 +744,17 @@ export const AdminPortal: React.FC = () => {
                             </p>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <p className="text-slate-900 font-medium">{student.Level}</p>
-                            <p className="text-xs text-slate-500">{student.TrackChoice}</p>
+                            <p className="text-slate-900 font-medium">
+                              {student.Level} · {student.ApplyType}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {(() => {
+                                const ranks = getRankedTracks(student);
+                                if (ranks.length === 0) return student.TrackChoice || '-';
+                                if (ranks.length === 1) return ranks[0];
+                                return `อันดับ 1: ${ranks[0]} (+${ranks.length - 1})`;
+                              })()}
+                            </p>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <StepStatusBadge status={student.Status_S1} compact />

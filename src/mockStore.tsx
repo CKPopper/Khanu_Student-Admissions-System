@@ -58,16 +58,19 @@ function createInitialSeedStudents(): StudentRecord[] {
       Ethnicity: 'ไทย',
       Level: 'ม.4',
       ApplyType: 'โควตา',
-      TrackChoice: 'วิทยาศาสตร์ และคณิตศาสตร์',
+      TrackChoice: 'ไม่ต้องเลือกแผนการเรียน',
+      TrackChoice2: '',
+      TrackChoice3: '',
+      TrackChoice4: '',
       Phone: '089-412-5588',
       PrevSchool: 'โรงเรียนขาณุวิทยา',
       PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.78',
       DocType: 'ปพ.1',
       HouseCode: '62040100123',
-      PhotoURL: 'mock-doc://student-photo/1100400123456',
-      DocURL: 'mock-doc://porpor1/1100400123456',
-      SpecialDocURL: 'mock-doc://quota-cert/1100400123456',
+      PhotoURL: '',
+      DocURL: '',
+      SpecialDocURL: '',
       ConsentPDPA: true,
       SubmittedAt_S1: '2026-12-10T09:15:00.000Z',
       Status_S1: 'ผ่านการตรวจสอบ',
@@ -127,6 +130,9 @@ function createInitialSeedStudents(): StudentRecord[] {
       Level: 'ม.4',
       ApplyType: 'รอบทั่วไป',
       TrackChoice: 'ภาษาอังกฤษ',
+      TrackChoice2: 'ภาษาจีน',
+      TrackChoice3: 'ภาษาไทย และสังคมศึกษา',
+      TrackChoice4: 'ทั่วไป',
       Phone: '081-904-3321',
       PrevSchool: 'โรงเรียนสลกบาตรวิทยา',
       PrevSchoolProvince: 'กำแพงเพชร',
@@ -286,6 +292,9 @@ export interface SubmitStep1Payload {
   Level: 'ม.1' | 'ม.4';
   ApplyType: string;
   TrackChoice: string;
+  TrackChoice2?: string;
+  TrackChoice3?: string;
+  TrackChoice4?: string;
   Phone: string;
   PrevSchool: string;
   PrevSchoolProvince: string;
@@ -579,6 +588,9 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         Level: record.Level,
         ApplyType: record.ApplyType,
         TrackChoice: record.TrackChoice,
+        TrackChoice2: record.TrackChoice2 || '',
+        TrackChoice3: record.TrackChoice3 || '',
+        TrackChoice4: record.TrackChoice4 || '',
         SubmittedAt_S1: record.SubmittedAt_S1,
         Status_S1: record.Status_S1,
         Remark_S1: record.Remark_S1,
@@ -811,6 +823,40 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       await sleep(420);
 
+      const isQuotaM4 = payload.Level === 'ม.4' && payload.ApplyType === 'โควตา';
+      const isGeneralM4 = payload.Level === 'ม.4' && payload.ApplyType === 'รอบทั่วไป';
+
+      let resolvedTrack1 = 'ไม่ต้องเลือกแผนการเรียน';
+      let resolvedTrack2 = '';
+      let resolvedTrack3 = '';
+      let resolvedTrack4 = '';
+
+      if (isGeneralM4) {
+        const ranked = [
+          (payload.TrackChoice || '').trim(),
+          (payload.TrackChoice2 || '').trim(),
+          (payload.TrackChoice3 || '').trim(),
+          (payload.TrackChoice4 || '').trim(),
+        ];
+        if (ranked.some((t) => !t)) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: 'ผู้สมัคร ม.4 รอบทั่วไป กรุณาเลือกแผนการเรียนให้ครบทั้ง 4 อันดับ',
+          };
+        }
+        if (new Set(ranked).size !== 4) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: 'ไม่สามารถเลือกแผนการเรียนซ้ำกันได้ กรุณาตรวจสอบทั้ง 4 อันดับ',
+          };
+        }
+        [resolvedTrack1, resolvedTrack2, resolvedTrack3, resolvedTrack4] = ranked;
+      } else if (payload.Level === 'ม.4' && !isQuotaM4) {
+        resolvedTrack1 = (payload.TrackChoice || '').trim() || 'ไม่ต้องเลือกแผนการเรียน';
+      }
+
       const ts = nowTimestampString();
       const existing = students.find((s) => s.NationalID === cleanId);
 
@@ -828,7 +874,10 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           Religion: payload.Religion.trim() || 'พุทธ',
           Level: payload.Level,
           ApplyType: payload.ApplyType,
-          TrackChoice: payload.TrackChoice,
+          TrackChoice: resolvedTrack1,
+          TrackChoice2: resolvedTrack2,
+          TrackChoice3: resolvedTrack3,
+          TrackChoice4: resolvedTrack4,
           Phone: payload.Phone.trim(),
           PrevSchool: payload.PrevSchool.trim(),
           PrevSchoolProvince: payload.PrevSchoolProvince.trim(),
@@ -842,12 +891,16 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           District: payload.District.trim(),
           Province: payload.Province.trim(),
           PostalCode: sanitizeDigits(payload.PostalCode, 5),
-          PhotoURL: payload.PhotoMeta ? payload.PhotoMeta.dataUrl : existing.PhotoURL,
-          DocURL: payload.DocMeta ? payload.DocMeta.dataUrl : existing.DocURL,
-          SpecialDocURL: payload.SpecialDocMeta ? payload.SpecialDocMeta.dataUrl : existing.SpecialDocURL,
-          PhotoMeta: payload.PhotoMeta ?? existing.PhotoMeta,
-          DocMeta: payload.DocMeta ?? existing.DocMeta,
-          SpecialDocMeta: payload.SpecialDocMeta ?? existing.SpecialDocMeta,
+          PhotoURL: isQuotaM4 ? '' : payload.PhotoMeta ? payload.PhotoMeta.dataUrl : existing.PhotoURL,
+          DocURL: isQuotaM4 ? '' : payload.DocMeta ? payload.DocMeta.dataUrl : existing.DocURL,
+          SpecialDocURL: isQuotaM4
+            ? ''
+            : payload.SpecialDocMeta
+              ? payload.SpecialDocMeta.dataUrl
+              : existing.SpecialDocURL,
+          PhotoMeta: isQuotaM4 ? undefined : payload.PhotoMeta ?? existing.PhotoMeta,
+          DocMeta: isQuotaM4 ? undefined : payload.DocMeta ?? existing.DocMeta,
+          SpecialDocMeta: isQuotaM4 ? undefined : payload.SpecialDocMeta ?? existing.SpecialDocMeta,
           ConsentPDPA: true,
           SubmittedAt_S1: ts,
           Status_S1: 'รอตรวจสอบ',
@@ -867,19 +920,22 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           Ethnicity: payload.Ethnicity.trim() || 'ไทย',
           Level: payload.Level,
           ApplyType: payload.ApplyType,
-          TrackChoice: payload.TrackChoice,
+          TrackChoice: resolvedTrack1,
+          TrackChoice2: resolvedTrack2,
+          TrackChoice3: resolvedTrack3,
+          TrackChoice4: resolvedTrack4,
           Phone: payload.Phone.trim(),
           PrevSchool: payload.PrevSchool.trim(),
           PrevSchoolProvince: payload.PrevSchoolProvince.trim(),
           GPAX: payload.GPAX.trim(),
           DocType: payload.DocType,
           HouseCode: cleanHouseCode,
-          PhotoURL: payload.PhotoMeta?.dataUrl || '',
-          DocURL: payload.DocMeta?.dataUrl || '',
-          SpecialDocURL: payload.SpecialDocMeta?.dataUrl || '',
-          PhotoMeta: payload.PhotoMeta,
-          DocMeta: payload.DocMeta,
-          SpecialDocMeta: payload.SpecialDocMeta,
+          PhotoURL: isQuotaM4 ? '' : payload.PhotoMeta?.dataUrl || '',
+          DocURL: isQuotaM4 ? '' : payload.DocMeta?.dataUrl || '',
+          SpecialDocURL: isQuotaM4 ? '' : payload.SpecialDocMeta?.dataUrl || '',
+          PhotoMeta: isQuotaM4 ? undefined : payload.PhotoMeta,
+          DocMeta: isQuotaM4 ? undefined : payload.DocMeta,
+          SpecialDocMeta: isQuotaM4 ? undefined : payload.SpecialDocMeta,
           ConsentPDPA: true,
           SubmittedAt_S1: ts,
           Status_S1: 'รอตรวจสอบ',
