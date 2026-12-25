@@ -41,6 +41,7 @@ var STUDENT_HEADERS = [
   'SubmittedAt_S3', 'Status_S3', 'Remark_S3',
   'AdmissionResult', 'AssignedTrack', 'AssignedRoom', 'ReserveRank', 'ConfirmDeadline',
   'UpdatedAt',
+  'Ethnicity', 'PrevSchoolProvince', 'HouseCode',
 ];
 
 var LOG_HEADERS = [
@@ -51,8 +52,9 @@ var CONFIG_HEADERS = ['Key', 'Value', 'Description'];
 var ADMIN_HEADERS = ['Username', 'Salt', 'PasswordHash', 'Role'];
 
 var EDITABLE_BY_ADMIN = [
-  'Prefix', 'FirstName', 'LastName', 'BirthDate', 'Gender',
-  'Level', 'ApplyType', 'TrackChoice', 'Phone', 'PrevSchool', 'GPAX', 'DocType',
+  'Prefix', 'FirstName', 'LastName', 'BirthDate', 'Gender', 'Ethnicity', 'Nationality', 'Religion',
+  'Level', 'ApplyType', 'TrackChoice', 'Phone', 'PrevSchool', 'PrevSchoolProvince', 'GPAX', 'DocType', 'HouseCode',
+  'HouseNo', 'Moo', 'Road', 'SubDistrict', 'District', 'Province', 'PostalCode',
   'Status_S1', 'Remark_S1', 'Status_S2', 'Remark_S2', 'Status_S3', 'Remark_S3',
   'AdmissionResult', 'AssignedTrack', 'AssignedRoom', 'ReserveRank', 'ConfirmDeadline',
 ];
@@ -310,6 +312,8 @@ function doPost(e) {
         return jsonResponse_(handleCheckStatus_(payload));
       case 'verifyStudentAccess':
         return jsonResponse_(handleVerifyStudentAccess_(payload));
+      case 'getApplicationSlip':
+        return jsonResponse_(handleGetApplicationSlip_(payload));
       case 'submitStep1':
         return jsonResponse_(handleSubmitStep1_(payload));
       case 'submitStep2':
@@ -416,8 +420,12 @@ function handleSubmitStep1_(payload) {
   if (!isValidThaiId_(id)) {
     return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชน 13 หลักไม่ถูกต้อง' };
   }
+  var houseCode = sanitizeDigits_(payload.HouseCode || '', 11);
+  if (houseCode && houseCode.length !== 11) {
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'รหัสประจำบ้านต้องเป็นตัวเลขครบ 11 หลัก' };
+  }
   if (!payload.ConsentPDPA) {
-    return { ok: false, error: 'VALIDATION_ERROR', message: 'กรุณาติ๊กยินยอมนโยบาย PDPA ก่อนส่งใบสมัคร' };
+    return { ok: false, error: 'VALIDATION_ERROR', message: 'กรุณาติ๊กยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร' };
   }
 
   // 1) อัปโหลดไฟล์เข้า Google Drive นอก LockService เพื่อไม่ให้บล็อกผู้สมัครคนอื่น
@@ -455,13 +463,25 @@ function handleSubmitStep1_(payload) {
         LastName: str_(payload.LastName),
         BirthDate: str_(payload.BirthDate),
         Gender: str_(payload.Gender),
+        Nationality: str_(payload.Nationality || current.Nationality || 'ไทย'),
+        Ethnicity: str_(payload.Ethnicity || current.Ethnicity || 'ไทย'),
+        Religion: str_(payload.Religion || current.Religion || 'พุทธ'),
         Level: str_(payload.Level),
         ApplyType: str_(payload.ApplyType),
         TrackChoice: str_(payload.TrackChoice),
         Phone: str_(payload.Phone),
         PrevSchool: str_(payload.PrevSchool),
+        PrevSchoolProvince: str_(payload.PrevSchoolProvince || current.PrevSchoolProvince || ''),
         GPAX: str_(payload.GPAX),
         DocType: str_(payload.DocType),
+        HouseCode: houseCode || current.HouseCode || '',
+        HouseNo: str_(payload.HouseNo || current.HouseNo || ''),
+        Moo: str_(payload.Moo !== undefined ? payload.Moo : current.Moo || ''),
+        Road: str_(payload.Road !== undefined ? payload.Road : current.Road || ''),
+        SubDistrict: str_(payload.SubDistrict || current.SubDistrict || ''),
+        District: str_(payload.District || current.District || ''),
+        Province: str_(payload.Province || current.Province || ''),
+        PostalCode: sanitizeDigits_(payload.PostalCode || current.PostalCode || '', 5),
         PhotoURL: photoUrl || current.PhotoURL || '',
         DocURL: docUrl || current.DocURL || '',
         SpecialDocURL: specialUrl || current.SpecialDocURL || '',
@@ -484,13 +504,25 @@ function handleSubmitStep1_(payload) {
       LastName: str_(payload.LastName),
       BirthDate: str_(payload.BirthDate),
       Gender: str_(payload.Gender),
+      Nationality: str_(payload.Nationality || 'ไทย'),
+      Ethnicity: str_(payload.Ethnicity || 'ไทย'),
+      Religion: str_(payload.Religion || 'พุทธ'),
       Level: str_(payload.Level),
       ApplyType: str_(payload.ApplyType),
       TrackChoice: str_(payload.TrackChoice),
       Phone: str_(payload.Phone),
       PrevSchool: str_(payload.PrevSchool),
+      PrevSchoolProvince: str_(payload.PrevSchoolProvince),
       GPAX: str_(payload.GPAX),
       DocType: str_(payload.DocType),
+      HouseCode: houseCode,
+      HouseNo: str_(payload.HouseNo),
+      Moo: str_(payload.Moo),
+      Road: str_(payload.Road),
+      SubDistrict: str_(payload.SubDistrict),
+      District: str_(payload.District),
+      Province: str_(payload.Province),
+      PostalCode: sanitizeDigits_(payload.PostalCode || '', 5),
       PhotoURL: photoUrl || '',
       DocURL: docUrl || '',
       SpecialDocURL: specialUrl || '',
@@ -509,6 +541,19 @@ function handleSubmitStep1_(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function handleGetApplicationSlip_(payload) {
+  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var birthDateBE = str_(payload.birthDateBE || payload.BirthDateBE || '');
+  if (!isValidThaiId_(id)) {
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก' };
+  }
+  var authCheck = verifyStudentDob_(id, birthDateBE);
+  if (!authCheck.ok) {
+    return authCheck.error;
+  }
+  return { ok: true, data: authCheck.record };
 }
 
 function handleVerifyStudentAccess_(payload) {
@@ -674,9 +719,9 @@ function handleSubmitStep3_(payload) {
   // 1) ตรวจสอบสิทธิ์และวันเดือนปีเกิด (พ.ศ.) แบบ Read-only ก่อนอัปโหลดไฟล์ (ไม่ถือ Lock)
   var verifyPre = verifyStudentDob_(id, payload.BirthDateBE || payload.birthDateBE || '');
   if (!verifyPre.ok) {
-    return verifyPre;
+    return verifyPre.error;
   }
-  var preCheck = verifyPre.student;
+  var preCheck = verifyPre.record;
   if (preCheck.Status_S1 !== 'ผ่านการตรวจสอบ') {
     return { ok: false, error: 'STEP1_REQUIRED', message: 'ต้องผ่านการตรวจสอบเอกสารขั้นที่ 1 ก่อน' };
   }
@@ -1332,6 +1377,15 @@ function ensureSheet_(ss, name, headers) {
     sheet = ss.insertSheet(name);
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
+    return sheet;
+  }
+  var lastCol = sheet.getLastColumn();
+  if (lastCol < headers.length) {
+    var existing = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+    var missing = headers.slice(existing.length);
+    if (missing.length > 0) {
+      sheet.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]);
+    }
   }
   return sheet;
 }

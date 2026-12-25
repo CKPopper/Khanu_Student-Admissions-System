@@ -46,13 +46,16 @@ export interface StudentRecord {
   LastName: string;
   BirthDate: string;
   Gender: string;
+  Ethnicity: string;
   Level: LevelOption;
   ApplyType: string;
   TrackChoice: string;
   Phone: string;
   PrevSchool: string;
+  PrevSchoolProvince: string;
   GPAX: string;
   DocType: DocTypeOption;
+  HouseCode: string;
   PhotoURL: string;
   DocURL: string;
   SpecialDocURL: string;
@@ -198,30 +201,27 @@ export interface CsvResultRow {
 export const PREFIX_OPTIONS = ['ด.ช.', 'ด.ญ.', 'นาย', 'นางสาว'];
 
 export const APPLY_TYPES_M1 = [
-  'ในเขตพื้นที่บริการ',
-  'นอกเขตพื้นที่บริการ',
-  'ความสามารถพิเศษ',
-  'โควตา/ห้องเรียนพิเศษ',
+  'รอบทั่วไป (ในเขตพื้นที่บริการ)',
+  'รอบทั่วไป (นอกเขตพื้นที่บริการ)',
 ];
 
 export const APPLY_TYPES_M4 = [
-  'โควตานักเรียนเดิม ม.3',
-  'ห้องเรียนทั่วไป (สอบคัดเลือก)',
-  'ความสามารถพิเศษ',
-  'เงื่อนไขพิเศษ',
+  'โควตา',
+  'รอบทั่วไป',
 ];
 
 export const TRACK_OPTIONS_M1 = [
-  'ห้องเรียนพิเศษ (SMTE)',
-  'ห้องเรียนทั่วไป (วิทย์-คณิต)',
-  'ห้องเรียนทั่วไป (ภาษา)',
+  'ไม่ต้องเลือกแผนการเรียน',
 ];
 
 export const TRACK_OPTIONS_M4 = [
-  'วิทย์-คณิต',
-  'ศิลป์-คำนวณ',
-  'ศิลป์-ภาษา (อังกฤษ-จีน)',
-  'ศิลป์-ทั่วไป (เทคโนโลยีดิจิทัล)',
+  'วิทยาศาสตร์ และคณิตศาสตร์',
+  'วิทยาศาสตร์ และเทคโนโลยี',
+  'ภาษาอังกฤษ',
+  'ภาษาจีน',
+  'ภาษาไทย และสังคมศึกษา',
+  'อาชีพ',
+  'ทั่วไป',
 ];
 
 export const STEP_STATUS_OPTIONS: StepStatus[] = [

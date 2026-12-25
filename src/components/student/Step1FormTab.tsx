@@ -1,11 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
+  Eraser,
+  Eye,
+  EyeOff,
   FileImage,
+  FileText,
   Loader2,
   Lock,
-  Printer,
+  MapPin,
   RotateCcw,
   ShieldAlert,
   Upload,
@@ -13,7 +18,6 @@ import {
 } from 'lucide-react';
 import { useMockStore } from '../../mockStore';
 import {
-  APPLY_TYPES_M1,
   APPLY_TYPES_M4,
   DocTypeOption,
   LevelOption,
@@ -25,51 +29,239 @@ import {
   UploadedFileMeta,
 } from '../../types';
 import {
+  findMatchesByPostalCode,
+  isInM1ServiceArea,
+  loadThaiAddressDatabase,
+  M1_SERVICE_AREA_SUBDISTRICTS,
+  PostalMatch,
+  THAI_PROVINCES_FALLBACK,
+  ThaiProvince,
+} from '../../data/thaiAddress';
+import {
   compressImageWithCanvas,
+  formatBirthDateBEInput,
   formatThaiDateOnly,
   formatThaiDateTime,
   formatThaiID,
   isValidThaiIDForApp,
+  normalizeBirthDateToBE,
   sanitizeDigits,
 } from '../../utils';
+import { downloadSlipAsPdf } from '../../utils/confirmationPdf';
 import { SchoolEmblem } from '../SchoolImages';
 import { StepStatusBadge } from '../StatusBadge';
+
+const THAI_MONTHS = [
+  { value: 1, label: 'มกราคม' },
+  { value: 2, label: 'กุมภาพันธ์' },
+  { value: 3, label: 'มีนาคม' },
+  { value: 4, label: 'เมษายน' },
+  { value: 5, label: 'พฤษภาคม' },
+  { value: 6, label: 'มิถุนายน' },
+  { value: 7, label: 'กรกฎาคม' },
+  { value: 8, label: 'สิงหาคม' },
+  { value: 9, label: 'กันยายน' },
+  { value: 10, label: 'ตุลาคม' },
+  { value: 11, label: 'พฤศจิกายน' },
+  { value: 12, label: 'ธันวาคม' },
+];
+
+const CURRENT_YEAR_BE = new Date().getFullYear() + 543;
+const BIRTH_YEARS_BE = Array.from(
+  { length: 22 },
+  (_, idx) => CURRENT_YEAR_BE - 9 - idx
+);
+
+const RELIGION_MAIN_OPTION = 'พุทธ';
+
+function getDaysInMonthBE(month: number, yearBE: number): number {
+  if (!month) return 31;
+  const yearCE = yearBE ? yearBE - 543 : 2024;
+  return new Date(yearCE, month, 0).getDate();
+}
+
+function parseIsoBirthDateToBEParts(iso: string): {
+  day: string;
+  month: string;
+  yearBE: string;
+} {
+  const m = String(iso || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return { day: '', month: '', yearBE: '' };
+  const rawY = Number(m[1]);
+  const yearBE = rawY < 2400 ? rawY + 543 : rawY;
+  return {
+    day: String(Number(m[3])),
+    month: String(Number(m[2])),
+    yearBE: String(yearBE),
+  };
+}
+
+function buildIsoFromBEParts(day: string, month: string, yearBE: string): string {
+  const d = Number(day);
+  const m = Number(month);
+  const yBE = Number(yearBE);
+  if (!d || !m || !yBE) return '';
+  const yCE = yBE - 543;
+  return `${String(yCE).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
 
 export const Step1FormTab: React.FC = () => {
   const {
     configFlags,
     submitStep1,
+    getApplicationSlip,
     getStudentById,
     prefillNationalId,
     setPrefillNationalId,
     jumpToStudentTabWithId,
   } = useMockStore();
 
+  // Sub-view mode inside Step 1: form vs slip PDF lookup menu
+  const [subMode, setSubMode] = useState<'form' | 'slip'>('form');
+
+  // Personal fields
   const [nationalId, setNationalId] = useState(prefillNationalId || '');
   const [prefix, setPrefix] = useState('นาย');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [birthDate, setBirthDate] = useState('');
+  const [birthDay, setBirthDay] = useState('');
+  const [birthMonth, setBirthMonth] = useState('');
+  const [birthYearBE, setBirthYearBE] = useState('');
   const [gender, setGender] = useState('ชาย');
-  const [level, setLevel] = useState<LevelOption>('ม.4');
-  const [applyType, setApplyType] = useState(APPLY_TYPES_M4[0]);
-  const [trackChoice, setTrackChoice] = useState(TRACK_OPTIONS_M4[0]);
+
+  // Nationality, Ethnicity, Religion (default ไทย / ไทย / พุทธ, or custom input)
+  const [nationalityMode, setNationalityMode] = useState<'ไทย' | 'อื่นๆ'>('ไทย');
+  const [nationalityCustom, setNationalityCustom] = useState('');
+  const [ethnicityMode, setEthnicityMode] = useState<'ไทย' | 'อื่นๆ'>('ไทย');
+  const [ethnicityCustom, setEthnicityCustom] = useState('');
+  const [religionMode, setReligionMode] = useState<'พุทธ' | 'อื่นๆ'>(RELIGION_MAIN_OPTION);
+  const [religionCustom, setReligionCustom] = useState('');
+
+  // School & phone
   const [phone, setPhone] = useState('');
   const [prevSchool, setPrevSchool] = useState('');
+  const [prevSchoolProvince, setPrevSchoolProvince] = useState('กำแพงเพชร');
   const [gpax, setGpax] = useState('');
+
+  // Thai address database from CDN
+  const [geoProvinces, setGeoProvinces] = useState<ThaiProvince[]>([]);
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+
+  // Registered address
+  const [houseCode, setHouseCode] = useState('');
+  const [houseNo, setHouseNo] = useState('');
+  const [moo, setMoo] = useState('');
+  const [road, setRoad] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [province, setProvince] = useState('');
+  const [district, setDistrict] = useState('');
+  const [subDistrict, setSubDistrict] = useState('');
+  const [postalMatches, setPostalMatches] = useState<PostalMatch[]>([]);
+
+  // Level, ApplyType, TrackChoice
+  const [level, setLevel] = useState<LevelOption>('ม.4');
+  const [m1ServiceArea, setM1ServiceArea] = useState<'ในเขตพื้นที่บริการ' | 'นอกเขตพื้นที่บริการ'>(
+    'นอกเขตพื้นที่บริการ'
+  );
+  const [m4ApplyType, setM4ApplyType] = useState<string>(APPLY_TYPES_M4[0]);
+  const [trackChoice, setTrackChoice] = useState<string>(TRACK_OPTIONS_M4[0]);
   const [docType, setDocType] = useState<DocTypeOption>('ปพ.1');
   const [consentPDPA, setConsentPDPA] = useState(false);
 
+  // File uploads
   const [photoMeta, setPhotoMeta] = useState<UploadedFileMeta | undefined>();
   const [docMeta, setDocMeta] = useState<UploadedFileMeta | undefined>();
   const [specialDocMeta, setSpecialDocMeta] = useState<UploadedFileMeta | undefined>();
   const [compressingField, setCompressingField] = useState<string | null>(null);
 
+  // Modals / submit / PDF
   const [pdpaModalOpen, setPdpaModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedRecord, setSubmittedRecord] = useState<StudentRecord | null>(null);
   const [isRevisionMode, setIsRevisionMode] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // Slip lookup states ("พิมพ์ใบยืนยันการสมัคร" menu)
+  const [slipLookupId, setSlipLookupId] = useState('');
+  const [slipLookupDobBE, setSlipLookupDobBE] = useState('');
+  const [showSlipDob, setShowSlipDob] = useState(false);
+  const [slipLookupLoading, setSlipLookupLoading] = useState(false);
+  const [slipLookupError, setSlipLookupError] = useState<string | null>(null);
+
+  // Load real Thai geography dataset from CDN once
+  useEffect(() => {
+    let active = true;
+    setGeoLoading(true);
+    setGeoError(null);
+    loadThaiAddressDatabase()
+      .then((data) => {
+        if (active) setGeoProvinces(data);
+      })
+      .catch(() => {
+        if (active) {
+          setGeoError('ไม่สามารถเชื่อมต่อฐานข้อมูลที่อยู่อัตโนมัติได้ สามารถพิมพ์ระบุจังหวัด อำเภอ และตำบลด้วยตนเองได้');
+        }
+      })
+      .finally(() => {
+        if (active) setGeoLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const provinceNames = useMemo(() => {
+    if (geoProvinces.length > 0) return geoProvinces.map((p) => p.name);
+    return THAI_PROVINCES_FALLBACK;
+  }, [geoProvinces]);
+
+  const selectedProvinceObj = useMemo(
+    () => geoProvinces.find((p) => p.name === province),
+    [geoProvinces, province]
+  );
+
+  const districtOptions = useMemo(
+    () => selectedProvinceObj?.districts ?? [],
+    [selectedProvinceObj]
+  );
+
+  const selectedDistrictObj = useMemo(
+    () => districtOptions.find((d) => d.name === district),
+    [districtOptions, district]
+  );
+
+  const subDistrictOptions = useMemo(
+    () => selectedDistrictObj?.subDistricts ?? [],
+    [selectedDistrictObj]
+  );
+
+  // Auto-calculate M.1 service area whenever the registered address changes
+  const addressCompleteForZone = Boolean(province && district && subDistrict);
+  const addressInM1ServiceArea = useMemo(
+    () => isInM1ServiceArea(province, district, subDistrict),
+    [province, district, subDistrict]
+  );
+
+  useEffect(() => {
+    if (level === 'ม.1' && addressCompleteForZone) {
+      setM1ServiceArea(
+        addressInM1ServiceArea ? 'ในเขตพื้นที่บริการ' : 'นอกเขตพื้นที่บริการ'
+      );
+    }
+  }, [level, addressCompleteForZone, addressInM1ServiceArea]);
+
+  // Clamp birth day when month or Buddhist Era year changes
+  const maxBirthDay = useMemo(
+    () => getDaysInMonthBE(Number(birthMonth), Number(birthYearBE)),
+    [birthMonth, birthYearBE]
+  );
+  useEffect(() => {
+    if (birthDay && Number(birthDay) > maxBirthDay) {
+      setBirthDay(String(maxBirthDay));
+    }
+  }, [birthDay, maxBirthDay]);
 
   const loadExistingIntoForm = (id: string) => {
     const clean = sanitizeDigits(id, 13);
@@ -82,15 +274,71 @@ export const Step1FormTab: React.FC = () => {
     setPrefix(existing.Prefix);
     setFirstName(existing.FirstName);
     setLastName(existing.LastName);
-    setBirthDate(existing.BirthDate);
+    const parts = parseIsoBirthDateToBEParts(existing.BirthDate);
+    setBirthDay(parts.day);
+    setBirthMonth(parts.month);
+    setBirthYearBE(parts.yearBE);
     setGender(existing.Gender);
+
+    if (!existing.Nationality || existing.Nationality === 'ไทย') {
+      setNationalityMode('ไทย');
+      setNationalityCustom('');
+    } else {
+      setNationalityMode('อื่นๆ');
+      setNationalityCustom(existing.Nationality);
+    }
+
+    if (!existing.Ethnicity || existing.Ethnicity === 'ไทย') {
+      setEthnicityMode('ไทย');
+      setEthnicityCustom('');
+    } else {
+      setEthnicityMode('อื่นๆ');
+      setEthnicityCustom(existing.Ethnicity);
+    }
+
+    if (!existing.Religion || existing.Religion === RELIGION_MAIN_OPTION) {
+      setReligionMode(RELIGION_MAIN_OPTION);
+      setReligionCustom('');
+    } else {
+      setReligionMode('อื่นๆ');
+      setReligionCustom(existing.Religion);
+    }
+
     setLevel(existing.Level);
-    setApplyType(existing.ApplyType);
-    setTrackChoice(existing.TrackChoice);
+    if (existing.Level === 'ม.1') {
+      setM1ServiceArea(
+        existing.ApplyType.includes('ในเขต')
+          ? 'ในเขตพื้นที่บริการ'
+          : 'นอกเขตพื้นที่บริการ'
+      );
+      setTrackChoice(TRACK_OPTIONS_M1[0]);
+    } else {
+      setM4ApplyType(
+        (APPLY_TYPES_M4 as readonly string[]).includes(existing.ApplyType)
+          ? existing.ApplyType
+          : APPLY_TYPES_M4[0]
+      );
+      setTrackChoice(
+        (TRACK_OPTIONS_M4 as readonly string[]).includes(existing.TrackChoice)
+          ? existing.TrackChoice
+          : TRACK_OPTIONS_M4[0]
+      );
+    }
+
     setPhone(existing.Phone);
     setPrevSchool(existing.PrevSchool);
+    setPrevSchoolProvince(existing.PrevSchoolProvince || 'กำแพงเพชร');
     setGpax(existing.GPAX);
     setDocType(existing.DocType);
+    setHouseCode(existing.HouseCode || '');
+    setHouseNo(existing.HouseNo || '');
+    setMoo(existing.Moo || '');
+    setRoad(existing.Road || '');
+    setPostalCode(existing.PostalCode || '');
+    setProvince(existing.Province || '');
+    setDistrict(existing.District || '');
+    setSubDistrict(existing.SubDistrict || '');
+    setPostalMatches([]);
     setConsentPDPA(existing.ConsentPDPA);
     setPhotoMeta(existing.PhotoMeta);
     setDocMeta(existing.DocMeta);
@@ -100,6 +348,7 @@ export const Step1FormTab: React.FC = () => {
 
   useEffect(() => {
     if (prefillNationalId) {
+      setSubMode('form');
       setNationalId(prefillNationalId);
       loadExistingIntoForm(prefillNationalId);
       setPrefillNationalId('');
@@ -110,12 +359,89 @@ export const Step1FormTab: React.FC = () => {
   const handleLevelChange = (nextLevel: LevelOption) => {
     setLevel(nextLevel);
     if (nextLevel === 'ม.1') {
-      setApplyType(APPLY_TYPES_M1[0]);
       setTrackChoice(TRACK_OPTIONS_M1[0]);
+      if (addressCompleteForZone) {
+        setM1ServiceArea(
+          addressInM1ServiceArea ? 'ในเขตพื้นที่บริการ' : 'นอกเขตพื้นที่บริการ'
+        );
+      }
     } else {
-      setApplyType(APPLY_TYPES_M4[0]);
+      setM4ApplyType(APPLY_TYPES_M4[0]);
       setTrackChoice(TRACK_OPTIONS_M4[0]);
     }
+  };
+
+  const handlePostalCodeChange = (rawVal: string) => {
+    const clean = sanitizeDigits(rawVal, 5);
+    setPostalCode(clean);
+    if (clean.length === 5 && geoProvinces.length > 0) {
+      const matches = findMatchesByPostalCode(geoProvinces, clean);
+      setPostalMatches(matches);
+      if (matches.length === 1) {
+        setProvince(matches[0].province);
+        setDistrict(matches[0].district);
+        setSubDistrict(matches[0].subDistrict);
+      } else if (matches.length > 1) {
+        const stillValid = matches.some(
+          (m) =>
+            m.province === province &&
+            m.district === district &&
+            m.subDistrict === subDistrict
+        );
+        if (!stillValid) {
+          const uniqueProvinces = Array.from(new Set(matches.map((m) => m.province)));
+          const uniqueDistricts = Array.from(new Set(matches.map((m) => m.district)));
+          setProvince(uniqueProvinces.length === 1 ? uniqueProvinces[0] : matches[0].province);
+          setDistrict(uniqueDistricts.length === 1 ? uniqueDistricts[0] : '');
+          setSubDistrict('');
+        }
+      }
+    } else {
+      setPostalMatches([]);
+    }
+  };
+
+  const handleApplyPostalMatch = (match: PostalMatch) => {
+    setPostalCode(match.zipCode);
+    setProvince(match.province);
+    setDistrict(match.district);
+    setSubDistrict(match.subDistrict);
+  };
+
+  const handleProvinceChange = (nextProv: string) => {
+    setProvince(nextProv);
+    setDistrict('');
+    setSubDistrict('');
+    setPostalCode('');
+    setPostalMatches([]);
+  };
+
+  const handleDistrictChange = (nextDist: string) => {
+    setDistrict(nextDist);
+    setSubDistrict('');
+    setPostalCode('');
+    setPostalMatches([]);
+  };
+
+  const handleSubDistrictChange = (nextSub: string) => {
+    setSubDistrict(nextSub);
+    const found = subDistrictOptions.find((s) => s.name === nextSub);
+    if (found?.zipCode) {
+      setPostalCode(found.zipCode);
+      setPostalMatches([]);
+    }
+  };
+
+  const clearAddressFields = () => {
+    setHouseCode('');
+    setHouseNo('');
+    setMoo('');
+    setRoad('');
+    setPostalCode('');
+    setProvince('');
+    setDistrict('');
+    setSubDistrict('');
+    setPostalMatches([]);
   };
 
   const handleFileChange = async (
@@ -146,17 +472,55 @@ export const Step1FormTab: React.FC = () => {
     setErrorMsg(null);
 
     if (!isValidThaiIDForApp(nationalId)) {
-      setErrorMsg('เลขประจำตัวประชาชนไม่ผ่านการตรวจสอบ Checksum 13 หลัก');
+      setErrorMsg('เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก');
       return;
     }
     if (!firstName.trim() || !lastName.trim()) {
       setErrorMsg('กรุณากรอกชื่อและนามสกุลให้ครบถ้วน');
       return;
     }
-    if (!consentPDPA) {
-      setErrorMsg('กรุณาติ๊กยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนส่งใบสมัคร');
+    const isoBirthDate = buildIsoFromBEParts(birthDay, birthMonth, birthYearBE);
+    if (!isoBirthDate) {
+      setErrorMsg('กรุณาเลือกวัน เดือน และปีเกิด (พ.ศ.) ให้ครบถ้วน');
       return;
     }
+
+    const finalNationality =
+      nationalityMode === 'ไทย' ? 'ไทย' : nationalityCustom.trim();
+    const finalEthnicity =
+      ethnicityMode === 'ไทย' ? 'ไทย' : ethnicityCustom.trim();
+    const finalReligion =
+      religionMode === RELIGION_MAIN_OPTION ? RELIGION_MAIN_OPTION : religionCustom.trim();
+
+    if (!finalNationality || !finalEthnicity || !finalReligion) {
+      setErrorMsg('กรุณาระบุสัญชาติ เชื้อชาติ และศาสนาให้ครบถ้วน');
+      return;
+    }
+    if (!prevSchool.trim() || !prevSchoolProvince.trim()) {
+      setErrorMsg('กรุณาระบุโรงเรียนเดิมและจังหวัดของโรงเรียนเดิมให้ครบถ้วน');
+      return;
+    }
+    if (houseCode.length !== 11) {
+      setErrorMsg('รหัสประจำบ้านต้องเป็นตัวเลขครบ 11 หลัก');
+      return;
+    }
+    if (!houseNo.trim() || !province.trim() || !district.trim() || !subDistrict.trim()) {
+      setErrorMsg('กรุณากรอกข้อมูลที่อยู่ตามทะเบียนบ้านให้ครบถ้วน');
+      return;
+    }
+    if (postalCode.length !== 5) {
+      setErrorMsg('กรุณากรอกรหัสไปรษณีย์ให้ครบ 5 หลัก');
+      return;
+    }
+    if (!consentPDPA) {
+      setErrorMsg('กรุณาทำเครื่องหมายยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร');
+      return;
+    }
+
+    const resolvedApplyType =
+      level === 'ม.1' ? `รอบทั่วไป (${m1ServiceArea})` : m4ApplyType;
+    const resolvedTrackChoice =
+      level === 'ม.1' ? TRACK_OPTIONS_M1[0] : trackChoice;
 
     setSubmitting(true);
     const res = await submitStep1({
@@ -164,15 +528,27 @@ export const Step1FormTab: React.FC = () => {
       Prefix: prefix,
       FirstName: firstName,
       LastName: lastName,
-      BirthDate: birthDate,
+      BirthDate: isoBirthDate,
       Gender: gender,
+      Nationality: finalNationality,
+      Ethnicity: finalEthnicity,
+      Religion: finalReligion,
       Level: level,
-      ApplyType: applyType,
-      TrackChoice: trackChoice,
+      ApplyType: resolvedApplyType,
+      TrackChoice: resolvedTrackChoice,
       Phone: phone,
       PrevSchool: prevSchool,
+      PrevSchoolProvince: prevSchoolProvince,
       GPAX: gpax,
       DocType: docType,
+      HouseCode: houseCode,
+      HouseNo: houseNo,
+      Moo: moo,
+      Road: road,
+      SubDistrict: subDistrict,
+      District: district,
+      Province: province,
+      PostalCode: postalCode,
       PhotoMeta: photoMeta,
       DocMeta: docMeta,
       SpecialDocMeta: specialDocMeta,
@@ -186,6 +562,44 @@ export const Step1FormTab: React.FC = () => {
     }
 
     setSubmittedRecord(res.data);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!submittedRecord) return;
+    setDownloadingPdf(true);
+    setErrorMsg(null);
+    try {
+      await downloadSlipAsPdf(submittedRecord);
+    } catch {
+      setErrorMsg('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองกดใหม่อีกครั้ง');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleLookupSlip = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSlipLookupError(null);
+    const cleanId = sanitizeDigits(slipLookupId, 13);
+    const normalizedDob = normalizeBirthDateToBE(slipLookupDobBE);
+    if (!isValidThaiIDForApp(cleanId)) {
+      setSlipLookupError('เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก');
+      return;
+    }
+    if (!normalizedDob) {
+      setSlipLookupError('กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ให้ครบถ้วน เช่น 14/05/2554');
+      return;
+    }
+    setSlipLookupLoading(true);
+    const res = await getApplicationSlip(cleanId, normalizedDob);
+    setSlipLookupLoading(false);
+    if (!res.ok || !res.data) {
+      setSlipLookupError(res.message || 'ไม่พบข้อมูลการสมัคร');
+      return;
+    }
+    setSubmittedRecord(res.data);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const resetForNew = () => {
@@ -193,10 +607,20 @@ export const Step1FormTab: React.FC = () => {
     setNationalId('');
     setFirstName('');
     setLastName('');
-    setBirthDate('');
+    setBirthDay('');
+    setBirthMonth('');
+    setBirthYearBE('');
+    setNationalityMode('ไทย');
+    setNationalityCustom('');
+    setEthnicityMode('ไทย');
+    setEthnicityCustom('');
+    setReligionMode(RELIGION_MAIN_OPTION);
+    setReligionCustom('');
     setPhone('');
     setPrevSchool('');
+    setPrevSchoolProvince('กำแพงเพชร');
     setGpax('');
+    clearAddressFields();
     setConsentPDPA(false);
     setPhotoMeta(undefined);
     setDocMeta(undefined);
@@ -208,46 +632,86 @@ export const Step1FormTab: React.FC = () => {
   const existingRecord =
     nationalId.length === 13 ? getStudentById(nationalId) : undefined;
 
-  // Closed state when IS_OPEN_STEP1 = false
-  if (!configFlags.IS_OPEN_STEP1) {
-    return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center animate-soft-enter">
-        <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-4">
-          <Lock className="w-6 h-6" />
-        </div>
-        <h2 className="text-xl font-semibold text-slate-900">
-          ปิดรับสมัครนักเรียนในขั้นตอนที่ 1 แล้ว
-        </h2>
-        <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
-          ขณะนี้ระบบปิดรับส่งใบสมัครใหม่และแก้ไขเอกสารขั้นที่ 1 สามารถตรวจสอบสถานะการสมัครหรือเปิดสวิตช์{' '}
-          <span className="font-mono text-xs text-slate-700">IS_OPEN_STEP1</span> ในแถบ Dev Control เพื่อทดสอบฟอร์ม
-        </p>
-      </div>
-    );
-  }
+  // Sub-navigation toggle (always allows printing slip PDF even if Step 1 registration is closed)
+  const modeSwitcher = (
+    <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+      <button
+        type="button"
+        onClick={() => {
+          setSubMode('form');
+          setSubmittedRecord(null);
+        }}
+        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+          subMode === 'form' && !submittedRecord
+            ? 'bg-white text-[#4B236E] shadow-sm'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <FileText className="w-4 h-4" />
+        <span>กรอกใบสมัครเรียน</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setSubMode('slip');
+          setSubmittedRecord(null);
+          setSlipLookupError(null);
+        }}
+        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+          subMode === 'slip'
+            ? 'bg-white text-[#4B236E] shadow-sm'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <Download className="w-4 h-4" />
+        <span>พิมพ์ใบยืนยันการสมัคร (PDF)</span>
+      </button>
+    </div>
+  );
 
-  // Printable Confirmation Slip after submit
+  // Downloadable PDF Confirmation Slip View (shown after submit OR after slip lookup)
   if (submittedRecord) {
+    const fullAddress = [
+      submittedRecord.HouseNo ? `บ้านเลขที่ ${submittedRecord.HouseNo}` : '',
+      submittedRecord.Moo ? `หมู่ ${submittedRecord.Moo}` : '',
+      submittedRecord.Road ? `ถนน${submittedRecord.Road}` : '',
+      submittedRecord.SubDistrict ? `ตำบล/แขวง ${submittedRecord.SubDistrict}` : '',
+      submittedRecord.District ? `อำเภอ/เขต ${submittedRecord.District}` : '',
+      submittedRecord.Province ? `จังหวัด${submittedRecord.Province}` : '',
+      submittedRecord.PostalCode || '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
     return (
       <div className="space-y-4 animate-soft-enter">
         <div className="no-print bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-emerald-900">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-sm">ส่งใบสมัครเรียบร้อยแล้ว</p>
+              <p className="font-semibold text-sm">
+                {subMode === 'slip'
+                  ? 'พร้อมดาวน์โหลดใบยืนยันการสมัคร'
+                  : 'ส่งใบสมัครเรียบร้อยแล้ว'}
+              </p>
               <p className="text-xs opacity-90">
-                สถานะถูกตั้งเป็น &ldquo;รอตรวจสอบ&rdquo; กรุณาบันทึกหรือสั่งพิมพ์ใบยืนยันการสมัครนี้เก็บไว้เป็นหลักฐาน
+                กรุณากดปุ่มเพื่อบันทึกไฟล์ PDF เก็บไว้เป็นหลักฐานการสมัครเรียน
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium transition-colors"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadPdf()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-xs sm:text-sm font-medium transition-colors"
             >
-              <Printer className="w-4 h-4" />
-              <span>พิมพ์ใบยืนยันการสมัคร</span>
+              {downloadingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>{downloadingPdf ? 'กำลังสร้างไฟล์ PDF...' : 'พิมพ์ใบยืนยันการสมัคร (.PDF)'}</span>
             </button>
             <button
               type="button"
@@ -258,20 +722,34 @@ export const Step1FormTab: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={resetForNew}
+              onClick={() => {
+                if (subMode === 'slip') {
+                  setSubmittedRecord(null);
+                } else {
+                  resetForNew();
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-slate-600 hover:bg-emerald-100/60 text-xs font-medium transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>กรอกใบใหม่</span>
+              <span>{subMode === 'slip' ? 'ค้นหาใหม่' : 'กรอกใบใหม่'}</span>
             </button>
           </div>
         </div>
 
-        {/* Printable Slip Body */}
-        <article className="print-slip bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 max-w-3xl mx-auto">
+        {errorMsg && (
+          <div className="no-print rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm text-rose-800">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Slip Document rendered to A4 PDF */}
+        <article
+          className="print-slip bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 max-w-3xl mx-auto"
+        >
           <div className="flex items-center justify-between gap-4 pb-5 border-b-2 border-[#4B236E]">
             <div className="flex items-center gap-3.5">
-              <SchoolEmblem className="w-16 h-16" />
+              <SchoolEmblem className="w-16 h-16 shrink-0" />
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-[#4B236E]">
                   ใบยืนยันการสมัครเรียนออนไลน์
@@ -305,6 +783,19 @@ export const Step1FormTab: React.FC = () => {
               </dd>
             </div>
             <div>
+              <dt className="text-xs text-slate-500">วันเดือนปีเกิด (พ.ศ.)</dt>
+              <dd className="font-medium text-slate-900 mt-0.5">
+                {formatThaiDateOnly(submittedRecord.BirthDate)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">สัญชาติ / เชื้อชาติ / ศาสนา</dt>
+              <dd className="font-medium text-slate-900 mt-0.5">
+                {submittedRecord.Nationality || 'ไทย'} / {submittedRecord.Ethnicity || 'ไทย'} /{' '}
+                {submittedRecord.Religion || 'พุทธ'}
+              </dd>
+            </div>
+            <div>
               <dt className="text-xs text-slate-500">ระดับชั้นที่สมัคร</dt>
               <dd className="font-medium text-slate-900 mt-0.5">
                 มัธยมศึกษาปีที่ {submittedRecord.Level === 'ม.1' ? '1' : '4'}
@@ -314,24 +805,25 @@ export const Step1FormTab: React.FC = () => {
               <dt className="text-xs text-slate-500">ประเภทการสมัคร</dt>
               <dd className="font-medium text-slate-900 mt-0.5">{submittedRecord.ApplyType}</dd>
             </div>
-            <div>
-              <dt className="text-xs text-slate-500">แผนการเรียนที่เลือก</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{submittedRecord.TrackChoice}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-slate-500">วันเดือนปีเกิด</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">
-                {formatThaiDateOnly(submittedRecord.BirthDate)}
-              </dd>
-            </div>
+            {submittedRecord.Level === 'ม.4' && (
+              <div>
+                <dt className="text-xs text-slate-500">แผนการเรียนที่เลือก</dt>
+                <dd className="font-medium text-slate-900 mt-0.5">
+                  {submittedRecord.TrackChoice}
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-xs text-slate-500">โรงเรียนเดิม</dt>
               <dd className="font-medium text-slate-900 mt-0.5">
                 {submittedRecord.PrevSchool || '-'}
+                {submittedRecord.PrevSchoolProvince
+                  ? ` (จังหวัด${submittedRecord.PrevSchoolProvince})`
+                  : ''}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">ผลการเรียนเฉลี่ยสะสม (GPAX)</dt>
+              <dt className="text-xs text-slate-500">ผลการเรียนเฉลี่ยสะสม</dt>
               <dd className="font-medium text-slate-900 mt-0.5 tabular-nums">
                 {submittedRecord.GPAX || '-'}
               </dd>
@@ -345,6 +837,18 @@ export const Step1FormTab: React.FC = () => {
             <div>
               <dt className="text-xs text-slate-500">เอกสารประกอบที่ใช้</dt>
               <dd className="font-medium text-slate-900 mt-0.5">{submittedRecord.DocType}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">รหัสประจำบ้าน</dt>
+              <dd className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
+                {submittedRecord.HouseCode || '-'}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-slate-500">ที่อยู่ตามทะเบียนบ้าน</dt>
+              <dd className="font-medium text-slate-900 mt-0.5 leading-relaxed">
+                {fullAddress || '-'}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">สถานะเอกสารขั้นที่ 1</dt>
@@ -361,33 +865,149 @@ export const Step1FormTab: React.FC = () => {
           </dl>
 
           <div className="pt-5 border-t border-slate-200 flex flex-col sm:flex-row justify-between gap-3 text-xs text-slate-500">
-            <p>ยืนยันความยินยอมตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA) เรียบร้อยแล้ว</p>
-            <p className="font-mono">action: submitStep1</p>
+            <p>ยืนยันความยินยอมตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล เรียบร้อยแล้ว</p>
+            <p>{SCHOOL_INFO.website}</p>
           </div>
         </article>
       </div>
     );
   }
 
-  const applyOptions = level === 'ม.1' ? APPLY_TYPES_M1 : APPLY_TYPES_M4;
-  const trackOptions = level === 'ม.1' ? TRACK_OPTIONS_M1 : TRACK_OPTIONS_M4;
+  // Sub-mode: "พิมพ์ใบยืนยันการสมัคร (PDF)" lookup view
+  if (subMode === 'slip') {
+    return (
+      <div className="space-y-6 animate-soft-enter">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-[#7C4BA6] mb-1">ขั้นที่ 1 จาก 3</p>
+            <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
+              พิมพ์ใบยืนยันการสมัคร
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              กรอกเลขประจำตัวประชาชนและวัน/เดือน/ปีเกิด (พ.ศ.) เพื่อดาวน์โหลดใบยืนยันการสมัครเป็นไฟล์ PDF
+            </p>
+          </div>
+          {modeSwitcher}
+        </div>
+
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <form
+            onSubmit={(e) => void handleLookupSlip(e)}
+            className="grid grid-cols-1 md:grid-cols-[1fr_240px_auto] gap-3 items-end"
+          >
+            <div>
+              <label
+                htmlFor="slip-national-id"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                เลขประจำตัวประชาชน 13 หลัก
+              </label>
+              <input
+                id="slip-national-id"
+                type="text"
+                inputMode="numeric"
+                maxLength={13}
+                value={slipLookupId}
+                onChange={(e) => setSlipLookupId(sanitizeDigits(e.target.value, 13))}
+                placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="slip-dob-be"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                วัน/เดือน/ปีเกิด (พ.ศ.)
+              </label>
+              <div className="relative">
+                <input
+                  id="slip-dob-be"
+                  type={showSlipDob ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={10}
+                  autoComplete="off"
+                  value={slipLookupDobBE}
+                  onChange={(e) => setSlipLookupDobBE(formatBirthDateBEInput(e.target.value))}
+                  placeholder="วว/ดด/ปปปป"
+                  className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSlipDob((v) => !v)}
+                  aria-label={showSlipDob ? 'ซ่อนวันเกิด' : 'แสดงวันเกิด'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                >
+                  {showSlipDob ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={slipLookupLoading}
+              className="h-11 px-6 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            >
+              {slipLookupLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>ค้นหาใบสมัคร</span>
+            </button>
+          </form>
+
+          {slipLookupError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm text-rose-800 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <span>{slipLookupError}</span>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // Closed state when IS_OPEN_STEP1 = false
+  if (!configFlags.IS_OPEN_STEP1) {
+    return (
+      <div className="space-y-4 animate-soft-enter">
+        <div className="flex justify-end">{modeSwitcher}</div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center">
+          <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-4">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h2 className="text-xl font-semibold text-slate-900">
+            ปิดรับสมัครนักเรียนในขั้นตอนที่ 1 แล้ว
+          </h2>
+          <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
+            ขณะนี้ระบบปิดรับส่งใบสมัครใหม่และแก้ไขเอกสารขั้นที่ 1 แต่ยังสามารถพิมพ์ใบยืนยันการสมัครเดิมได้จากเมนูด้านบน
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const dayOptions = Array.from({ length: maxBirthDay }, (_, i) => i + 1);
 
   return (
     <div className="space-y-6 animate-soft-enter">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-medium text-[#9A741B] mb-1">ขั้นที่ 1 จาก 3 · submitStep1</p>
+          <p className="text-xs font-medium text-[#7C4BA6] mb-1">ขั้นที่ 1 จาก 3</p>
           <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
             รับสมัครและแนบเอกสารเบื้องต้น
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            กรอกข้อมูลส่วนตัวและอัปโหลดไฟล์เอกสาร (ระบบบีบอัดรูปภาพอัตโนมัติด้วย Canvas ก่อนส่ง)
+            กรอกข้อมูลส่วนตัว ที่อยู่ตามทะเบียนบ้าน และอัปโหลดเอกสารประกอบการสมัครให้ครบถ้วน
           </p>
         </div>
-        {isRevisionMode && existingRecord && (
-          <StepStatusBadge status={existingRecord.Status_S1} />
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {isRevisionMode && existingRecord && (
+            <StepStatusBadge status={existingRecord.Status_S1} />
+          )}
+          {modeSwitcher}
+        </div>
       </div>
 
       {/* Revision Alert Banner */}
@@ -397,7 +1017,8 @@ export const Step1FormTab: React.FC = () => {
           <div>
             <p className="font-semibold">โหมดส่งแก้ไขเอกสารขั้นที่ 1</p>
             <p className="mt-0.5">
-              หมายเหตุจากครู: <span className="font-medium">{existingRecord.Remark_S1}</span>
+              หมายเหตุจากเจ้าหน้าที่:{' '}
+              <span className="font-medium">{existingRecord.Remark_S1}</span>
             </p>
           </div>
         </div>
@@ -423,31 +1044,36 @@ export const Step1FormTab: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="md:col-span-2 lg:col-span-1">
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เลขประจำตัวประชาชน (NationalID) <span className="text-rose-600">*</span>
+                เลขประจำตัวประชาชน <span className="text-rose-600">*</span>
               </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={13}
-                required
-                value={nationalId}
-                onChange={(e) => {
-                  const val = sanitizeDigits(e.target.value, 13);
-                  setNationalId(val);
-                  if (val.length === 13 && getStudentById(val)) {
-                    loadExistingIntoForm(val);
-                  } else if (val.length < 13 && isRevisionMode) {
-                    setIsRevisionMode(false);
-                  }
-                }}
-                placeholder="13 หลัก"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={13}
+                  required
+                  value={nationalId}
+                  onChange={(e) => {
+                    const val = sanitizeDigits(e.target.value, 13);
+                    setNationalId(val);
+                    if (val.length === 13 && getStudentById(val)) {
+                      loadExistingIntoForm(val);
+                    } else if (val.length < 13 && isRevisionMode) {
+                      setIsRevisionMode(false);
+                    }
+                  }}
+                  placeholder="กรอกเลข 13 หลัก"
+                  className="w-full h-11 pl-3.5 pr-12 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-mono tabular-nums">
+                  {nationalId.length}/13
+                </span>
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                คำนำหน้า (Prefix) <span className="text-rose-600">*</span>
+                คำนำหน้า <span className="text-rose-600">*</span>
               </label>
               <select
                 value={prefix}
@@ -464,7 +1090,7 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เพศ (Gender) <span className="text-rose-600">*</span>
+                เพศ <span className="text-rose-600">*</span>
               </label>
               <select
                 value={gender}
@@ -479,7 +1105,7 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                ชื่อ (FirstName) <span className="text-rose-600">*</span>
+                ชื่อ <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
@@ -493,7 +1119,7 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                นามสกุล (LastName) <span className="text-rose-600">*</span>
+                นามสกุล <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
@@ -507,34 +1133,173 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                วันเกิด (BirthDate) <span className="text-rose-600">*</span>
-              </label>
-              <input
-                type="date"
-                required
-                value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เบอร์โทรศัพท์ (Phone) <span className="text-rose-600">*</span>
+                เบอร์โทรศัพท์ <span className="text-rose-600">*</span>
               </label>
               <input
                 type="tel"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="08X-XXX-XXXX"
+                placeholder="เช่น 081-234-5678"
                 className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
 
+            {/* 1.1 วันเดือนปีเกิด แบบ พ.ศ. เท่านั้น */}
+            <div className="md:col-span-2 lg:col-span-3">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                วัน/เดือน/ปีเกิด (พ.ศ.) <span className="text-rose-600">*</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2.5">
+                <select
+                  required
+                  aria-label="วันเกิด"
+                  value={birthDay}
+                  onChange={(e) => setBirthDay(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  <option value="">วัน</option>
+                  {dayOptions.map((d) => (
+                    <option key={d} value={String(d)}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  required
+                  aria-label="เดือนเกิด"
+                  value={birthMonth}
+                  onChange={(e) => setBirthMonth(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  <option value="">เดือน</option>
+                  {THAI_MONTHS.map((m) => (
+                    <option key={m.value} value={String(m.value)}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  required
+                  aria-label="ปีเกิด พ.ศ."
+                  value={birthYearBE}
+                  onChange={(e) => setBirthYearBE(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  <option value="">ปี พ.ศ.</option>
+                  {BIRTH_YEARS_BE.map((y) => (
+                    <option key={y} value={String(y)}>
+                      พ.ศ. {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                วันเกิดนี้จะใช้สำหรับยืนยันตัวตนเพื่อพิมพ์ใบสมัครและดำเนินการในขั้นที่ 2 และ 3
+              </p>
+            </div>
+
+            {/* 1.2 สัญชาติ เชื้อชาติ ศาสนา */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700">
+                สัญชาติ <span className="text-rose-600">*</span>
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
+                {(['ไทย', 'อื่นๆ'] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setNationalityMode(opt)}
+                    className={`rounded-md text-sm font-medium transition-colors ${
+                      nationalityMode === opt
+                        ? 'bg-white text-[#4B236E] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt === 'อื่นๆ' ? 'อื่นๆ (กรอกเอง)' : 'ไทย'}
+                  </button>
+                ))}
+              </div>
+              {nationalityMode === 'อื่นๆ' && (
+                <input
+                  type="text"
+                  required
+                  value={nationalityCustom}
+                  onChange={(e) => setNationalityCustom(e.target.value)}
+                  placeholder="ระบุสัญชาติ"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700">
+                เชื้อชาติ <span className="text-rose-600">*</span>
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
+                {(['ไทย', 'อื่นๆ'] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setEthnicityMode(opt)}
+                    className={`rounded-md text-sm font-medium transition-colors ${
+                      ethnicityMode === opt
+                        ? 'bg-white text-[#4B236E] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt === 'อื่นๆ' ? 'อื่นๆ (กรอกเอง)' : 'ไทย'}
+                  </button>
+                ))}
+              </div>
+              {ethnicityMode === 'อื่นๆ' && (
+                <input
+                  type="text"
+                  required
+                  value={ethnicityCustom}
+                  onChange={(e) => setEthnicityCustom(e.target.value)}
+                  placeholder="ระบุเชื้อชาติ"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700">
+                ศาสนา <span className="text-rose-600">*</span>
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
+                {(['พุทธ', 'อื่นๆ'] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setReligionMode(opt)}
+                    className={`rounded-md text-sm font-medium transition-colors ${
+                      religionMode === opt
+                        ? 'bg-white text-[#4B236E] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt === 'อื่นๆ' ? 'อื่นๆ (กรอกเอง)' : 'พุทธ'}
+                  </button>
+                ))}
+              </div>
+              {religionMode === 'อื่นๆ' && (
+                <input
+                  type="text"
+                  required
+                  value={religionCustom}
+                  onChange={(e) => setReligionCustom(e.target.value)}
+                  placeholder="ระบุศาสนา"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+              )}
+            </div>
+
+            {/* 1.3 โรงเรียนเดิม + จังหวัดโรงเรียนเดิม */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                โรงเรียนเดิม (PrevSchool) <span className="text-rose-600">*</span>
+                โรงเรียนเดิม <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
@@ -548,7 +1313,26 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เกรดเฉลี่ยสะสม (GPAX) <span className="text-rose-600">*</span>
+                จังหวัดโรงเรียนเดิม <span className="text-rose-600">*</span>
+              </label>
+              <select
+                required
+                value={prevSchoolProvince}
+                onChange={(e) => setPrevSchoolProvince(e.target.value)}
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              >
+                <option value="">เลือกจังหวัด</option>
+                {provinceNames.map((pName) => (
+                  <option key={pName} value={pName}>
+                    {pName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                เกรดเฉลี่ยสะสม <span className="text-rose-600">*</span>
               </label>
               <input
                 type="number"
@@ -565,16 +1349,258 @@ export const Step1FormTab: React.FC = () => {
           </div>
         </section>
 
-        {/* Section 2: Application Program */}
+        {/* 1.4 Section: Registered House Address with Real Thai CDN Data */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-[#4B236E]" />
+              <h2 className="text-base font-semibold text-slate-900">
+                ที่อยู่ตามทะเบียนบ้าน
+              </h2>
+              {geoLoading && (
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>กำลังโหลดข้อมูลที่อยู่...</span>
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={clearAddressFields}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors self-start sm:self-auto"
+            >
+              <Eraser className="w-3.5 h-3.5" />
+              <span>ล้างข้อมูลที่อยู่</span>
+            </button>
+          </div>
+
+          {geoError && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
+              {geoError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+            {/* รหัสประจำบ้าน 11 หลัก */}
+            <div className="sm:col-span-2 lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                รหัสประจำบ้าน (11 หลัก) <span className="text-rose-600">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={11}
+                  required
+                  value={houseCode}
+                  onChange={(e) => setHouseCode(sanitizeDigits(e.target.value, 11))}
+                  placeholder="กรอกตัวเลข 11 หลัก"
+                  className={`w-full h-11 pl-3.5 pr-12 rounded-lg border bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 ${
+                    houseCode.length > 0 && houseCode.length < 11
+                      ? 'border-amber-400 focus:ring-amber-200 focus:border-amber-500'
+                      : 'border-slate-300 focus:ring-[#4B236E]/20 focus:border-[#4B236E]'
+                  }`}
+                />
+                <span
+                  className={`absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono tabular-nums ${
+                    houseCode.length === 11 ? 'text-emerald-600 font-semibold' : 'text-slate-400'
+                  }`}
+                >
+                  {houseCode.length}/11
+                </span>
+              </div>
+              {houseCode.length > 0 && houseCode.length < 11 && (
+                <p className="text-[11px] text-amber-700 mt-1">
+                  กรุณากรอกรหัสประจำบ้านให้ครบ 11 หลัก (ขาดอีก {11 - houseCode.length} หลัก)
+                </p>
+              )}
+            </div>
+
+            <div className="lg:col-span-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                บ้านเลขที่ <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={houseNo}
+                onChange={(e) => setHouseNo(e.target.value)}
+                placeholder="เช่น 99/1"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+            </div>
+
+            <div className="lg:col-span-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                หมู่ที่
+              </label>
+              <input
+                type="text"
+                value={moo}
+                onChange={(e) => setMoo(e.target.value)}
+                placeholder="ถ้ามี"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                ถนน / ซอย
+              </label>
+              <input
+                type="text"
+                value={road}
+                onChange={(e) => setRoad(e.target.value)}
+                placeholder="ระบุหรือเว้นว่าง"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+            </div>
+
+            {/* รหัสไปรษณีย์ (auto-lookup) */}
+            <div className="lg:col-span-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                รหัสไปรษณีย์ <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={5}
+                required
+                value={postalCode}
+                onChange={(e) => handlePostalCodeChange(e.target.value)}
+                placeholder="เช่น 62130"
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+            </div>
+
+            {/* จังหวัด */}
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                จังหวัด <span className="text-rose-600">*</span>
+              </label>
+              <select
+                required
+                value={province}
+                onChange={(e) => handleProvinceChange(e.target.value)}
+                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              >
+                <option value="">เลือกจังหวัด</option>
+                {provinceNames.map((pName) => (
+                  <option key={pName} value={pName}>
+                    {pName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* อำเภอ / เขต */}
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                อำเภอ / เขต <span className="text-rose-600">*</span>
+              </label>
+              {geoProvinces.length > 0 ? (
+                <select
+                  required
+                  value={district}
+                  disabled={!province}
+                  onChange={(e) => handleDistrictChange(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  <option value="">{province ? 'เลือกอำเภอ / เขต' : 'กรุณาเลือกจังหวัดก่อน'}</option>
+                  {districtOptions.map((d) => (
+                    <option key={d.id || d.name} value={d.name}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  required
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                  placeholder="ระบุอำเภอ / เขต"
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+              )}
+            </div>
+
+            {/* ตำบล / แขวง */}
+            <div className="lg:col-span-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                ตำบล / แขวง <span className="text-rose-600">*</span>
+              </label>
+              {geoProvinces.length > 0 ? (
+                <select
+                  required
+                  value={subDistrict}
+                  disabled={!district}
+                  onChange={(e) => handleSubDistrictChange(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  <option value="">{district ? 'เลือกตำบล / แขวง' : 'เลือกอำเภอก่อน'}</option>
+                  {subDistrictOptions.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  required
+                  value={subDistrict}
+                  onChange={(e) => setSubDistrict(e.target.value)}
+                  placeholder="ระบุตำบล / แขวง"
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Duplicate postal code chooser */}
+          {postalMatches.length > 1 && (
+            <div className="rounded-xl bg-[#F5F0FA] border border-[#DDD1EB] p-3.5 space-y-2">
+              <p className="text-xs font-medium text-[#4B236E]">
+                พบรหัสไปรษณีย์ {postalCode} จำนวน {postalMatches.length} พื้นที่ กรุณาคลิกเลือกตำบลที่ตรงกับทะเบียนบ้าน:
+              </p>
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                {postalMatches.map((m, idx) => {
+                  const selected =
+                    province === m.province &&
+                    district === m.district &&
+                    subDistrict === m.subDistrict;
+                  return (
+                    <button
+                      key={`${m.province}-${m.district}-${m.subDistrict}-${idx}`}
+                      type="button"
+                      onClick={() => handleApplyPostalMatch(m)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
+                        selected
+                          ? 'bg-[#4B236E] border-[#4B236E] text-white'
+                          : 'bg-white border-[#DDD1EB] text-slate-700 hover:border-[#4B236E]'
+                      }`}
+                    >
+                      ต.{m.subDistrict} · อ.{m.district} · จ.{m.province}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 1.5 Section: Application Level, Type & Track */}
         <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
           <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-100">
             ระดับชั้นและประเภทการสมัคร
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* ระดับชั้น */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                ระดับชั้น (Level)
+                ระดับชั้น
               </label>
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
                 {(['ม.1', 'ม.4'] as LevelOption[]).map((lv) => (
@@ -594,43 +1620,60 @@ export const Step1FormTab: React.FC = () => {
               </div>
             </div>
 
+            {/* ประเภทการสมัคร */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                ประเภทการสมัคร (ApplyType)
+                ประเภทการสมัคร
               </label>
-              <select
-                value={applyType}
-                onChange={(e) => setApplyType(e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
-              >
-                {applyOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+              {level === 'ม.1' ? (
+                <div className="h-11 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 text-sm font-medium flex items-center justify-between">
+                  <span>รอบทั่วไป</span>
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
+                </div>
+              ) : (
+                <select
+                  value={m4ApplyType}
+                  onChange={(e) => setM4ApplyType(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  {APPLY_TYPES_M4.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
+            {/* แผนการเรียน (ล็อกสำหรับ ม.1 / เลือก 7 แผนสำหรับ ม.4) */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                แผนการเรียน (TrackChoice)
+                แผนการเรียน
               </label>
-              <select
-                value={trackChoice}
-                onChange={(e) => setTrackChoice(e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
-              >
-                {trackOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+              {level === 'ม.1' ? (
+                <div className="h-11 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-sm flex items-center justify-between">
+                  <span>ไม่ต้องเลือกแผนการเรียน</span>
+                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </div>
+              ) : (
+                <select
+                  value={trackChoice}
+                  onChange={(e) => setTrackChoice(e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                >
+                  {TRACK_OPTIONS_M4.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
+            {/* เอกสารผลการเรียน */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เอกสารผลการเรียน (DocType)
+                เอกสารผลการเรียน
               </label>
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
                 {(['ปพ.1', 'ปพ.7'] as DocTypeOption[]).map((dt) => (
@@ -650,23 +1693,85 @@ export const Step1FormTab: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* 1.5.1 เขตพื้นที่บริการ สำหรับ ม.1 */}
+          {level === 'ม.1' && (
+            <div className="pt-2 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-slate-800">
+                  เขตพื้นที่บริการ (สำหรับผู้สมัครชั้น ม.1)
+                </p>
+                {addressCompleteForZone && (
+                  <span className="text-xs font-medium text-[#4B236E]">
+                    ตรวจสอบจากที่อยู่ตามทะเบียนบ้านอัตโนมัติ: {m1ServiceArea}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label
+                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                    m1ServiceArea === 'ในเขตพื้นที่บริการ'
+                      ? 'bg-[#F5F0FA] border-[#4B236E] text-[#361752]'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="m1ServiceArea"
+                    checked={m1ServiceArea === 'ในเขตพื้นที่บริการ'}
+                    onChange={() => setM1ServiceArea('ในเขตพื้นที่บริการ')}
+                    className="mt-1 h-4 w-4 text-[#4B236E] focus:ring-[#4B236E]"
+                  />
+                  <div className="space-y-0.5 text-sm">
+                    <p className="font-semibold">ในเขตพื้นที่บริการ</p>
+                    <p className="text-xs opacity-85 leading-relaxed">
+                      ครอบคลุม 4 ตำบล ในอำเภอขาณุวรลักษบุรี จังหวัดกำแพงเพชร ได้แก่{' '}
+                      {M1_SERVICE_AREA_SUBDISTRICTS.map((s) => `ตำบล${s}`).join(' ')}
+                    </p>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                    m1ServiceArea === 'นอกเขตพื้นที่บริการ'
+                      ? 'bg-[#F5F0FA] border-[#4B236E] text-[#361752]'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="m1ServiceArea"
+                    checked={m1ServiceArea === 'นอกเขตพื้นที่บริการ'}
+                    onChange={() => setM1ServiceArea('นอกเขตพื้นที่บริการ')}
+                    className="mt-1 h-4 w-4 text-[#4B236E] focus:ring-[#4B236E]"
+                  />
+                  <div className="space-y-0.5 text-sm">
+                    <p className="font-semibold">นอกเขตพื้นที่บริการ</p>
+                    <p className="text-xs opacity-85 leading-relaxed">
+                      กรณีที่อยู่ตามทะเบียนบ้านไม่อยู่ใน 4 ตำบลข้างต้น
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Section 3: File Uploads with Canvas compression */}
+        {/* Section 3: File Uploads */}
         <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
               อัปโหลดรูปถ่ายและเอกสารประกอบ
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              รองรับ JPG, PNG, WebP หรือ PDF · ไฟล์รูปภาพจะถูกบีบอัดด้วย HTML5 Canvas อัตโนมัติก่อนบันทึก
+              รองรับไฟล์รูปภาพและเอกสาร PDF (ขนาดไม่เกิน 4 เมกะไบต์ต่อไฟล์ ระบบจะย่อขนาดรูปภาพให้อัตโนมัติ)
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <FileUploadBox
-              label="รูปถ่ายหน้าตรง (PhotoURL)"
-              hint="ชุดนักเรียน พื้นหลังสุภาพ"
+              label="รูปถ่ายหน้าตรง"
+              hint="ชุดนักเรียน พื้นหลังสีสุภาพ ชัดเจน"
               meta={photoMeta}
               busy={compressingField === 'photo'}
               onPick={(f) => void handleFileChange('photo', f)}
@@ -674,7 +1779,7 @@ export const Step1FormTab: React.FC = () => {
               accept="image/*"
             />
             <FileUploadBox
-              label={`เอกสาร ${docType} (DocURL)`}
+              label={`เอกสาร ${docType}`}
               hint={docType === 'ปพ.1' ? 'ระเบียนแสดงผลการเรียน' : 'ใบรับรองความเป็นนักเรียน'}
               meta={docMeta}
               busy={compressingField === 'doc'}
@@ -682,9 +1787,10 @@ export const Step1FormTab: React.FC = () => {
               onClear={() => setDocMeta(undefined)}
               accept="image/*,application/pdf"
             />
+            {/* 1.6 เอกสารเพิ่มเติม */}
             <FileUploadBox
-              label="เอกสารเฉพาะประเภท (ไม่บังคับ)"
-              hint="เช่น เกียรติบัตรความสามารถพิเศษ"
+              label="เอกสารเพิ่มเติม (ไม่บังคับ)"
+              hint="เช่น ใบเปลี่ยนชื่อ-สกุล เกียรติบัตรผลงาน หรือหลักฐานประกอบการสมัครอื่นๆ"
               meta={specialDocMeta}
               busy={compressingField === 'special'}
               onPick={(f) => void handleFileChange('special', f)}
@@ -694,7 +1800,7 @@ export const Step1FormTab: React.FC = () => {
           </div>
         </section>
 
-        {/* PDPA & Submit */}
+        {/* Consent & Submit */}
         <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-start gap-3">
             <input
@@ -706,14 +1812,14 @@ export const Step1FormTab: React.FC = () => {
             />
             <div className="text-sm text-slate-700 leading-relaxed">
               <label htmlFor="pdpa-consent-s1" className="cursor-pointer">
-                ข้าพเจ้ายินยอมให้โรงเรียนขาณุวิทยาเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคลเพื่อวัตถุประสงค์ในการรับสมัครนักเรียนและการจัดการศึกษาตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล (PDPA)
+                ข้าพเจ้ายินยอมให้โรงเรียนขาณุวิทยาเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคลเพื่อวัตถุประสงค์ในการรับสมัครนักเรียนและการจัดการศึกษาตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล
               </label>{' '}
               <button
                 type="button"
                 onClick={() => setPdpaModalOpen(true)}
                 className="text-[#4B236E] font-medium underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
               >
-                อ่านรายละเอียด PDPA
+                อ่านรายละเอียด
               </button>
             </div>
           </div>
@@ -722,7 +1828,7 @@ export const Step1FormTab: React.FC = () => {
             <p className="text-xs text-slate-500">
               {isRevisionMode
                 ? 'การส่งซ้ำจะเปลี่ยนสถานะขั้นที่ 1 กลับเป็น "รอตรวจสอบ" ทันที'
-                : 'หลังส่งใบสมัครสำเร็จ สามารถสั่งพิมพ์ใบยืนยันการสมัครได้ทันที'}
+                : 'หลังส่งใบสมัครสำเร็จ สามารถดาวน์โหลดใบยืนยันการสมัครเป็นไฟล์ PDF ได้ทันที'}
             </p>
             <button
               type="submit"
@@ -742,7 +1848,7 @@ export const Step1FormTab: React.FC = () => {
         </section>
       </form>
 
-      {/* PDPA Detail Modal */}
+      {/* Privacy Policy Detail Modal */}
       {pdpaModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
@@ -753,13 +1859,13 @@ export const Step1FormTab: React.FC = () => {
           <div className="animate-soft-enter bg-white border border-slate-200 rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
               <h3 id="pdpa-modal-title" className="text-base font-semibold text-[#4B236E]">
-                คำชี้แจงนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)
+                คำชี้แจงนโยบายคุ้มครองข้อมูลส่วนบุคคล
               </h3>
               <button
                 type="button"
                 onClick={() => setPdpaModalOpen(false)}
                 className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                aria-label="ปิดหน้าต่าง PDPA"
+                aria-label="ปิดหน้าต่าง"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -771,11 +1877,11 @@ export const Step1FormTab: React.FC = () => {
               </p>
               <p>
                 <strong className="text-slate-900">2. การเปิดเผยบนหน้าตรวจสอบสถานะ:</strong>{' '}
-                ชื่อและนามสกุลของผู้สมัครจะถูกปิดบังบางส่วน (Masking) เช่น &ldquo;ด.ช. ก**** ใจ***&rdquo; เพื่อคุ้มครองความเป็นส่วนตัว
+                ชื่อและนามสกุลของผู้สมัครจะถูกปิดบังบางส่วน เช่น &ldquo;ด.ช. ก**** ใจ***&rdquo; เพื่อคุ้มครองความเป็นส่วนตัว
               </p>
               <p>
                 <strong className="text-slate-900">3. ข้อมูลอ่อนไหว:</strong>{' '}
-                ข้อมูลสุขภาพ ศาสนา และกรุ๊ปเลือดจะแยกขอความยินยอมต่างหากในขั้นตอนที่ 2 (มอบตัวนักเรียน)
+                ข้อมูลสุขภาพและกรุ๊ปเลือดจะแยกขอความยินยอมต่างหากในขั้นตอนที่ 2 (มอบตัวนักเรียน)
               </p>
               <p>
                 <strong className="text-slate-900">4. สิทธิของเจ้าของข้อมูล:</strong>{' '}
@@ -824,13 +1930,13 @@ const FileUploadBox: React.FC<FileUploadBoxProps> = ({
     <div className="border border-dashed border-slate-300 rounded-xl p-4 flex flex-col justify-between bg-slate-50/60 hover:bg-slate-50 transition-colors">
       <div>
         <p className="text-xs font-semibold text-slate-800">{label}</p>
-        <p className="text-[11px] text-slate-500 mt-0.5">{hint}</p>
+        <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">{hint}</p>
       </div>
 
       {busy ? (
         <div className="mt-4 py-4 flex items-center justify-center gap-2 text-xs text-[#4B236E]">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>กำลังบีบอัดรูปด้วย Canvas...</span>
+          <span>กำลังเตรียมไฟล์...</span>
         </div>
       ) : meta ? (
         <div className="mt-3 space-y-2">
@@ -849,7 +1955,7 @@ const FileUploadBox: React.FC<FileUploadBoxProps> = ({
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
             <span className="truncate font-mono">
               {meta.originalSizeKB && meta.compressedSizeKB
-                ? `${meta.originalSizeKB}KB → ${meta.compressedSizeKB}KB`
+                ? `${meta.originalSizeKB} กิโลไบต์ → ${meta.compressedSizeKB} กิโลไบต์`
                 : meta.fileName}
             </span>
             <button

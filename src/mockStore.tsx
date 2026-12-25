@@ -55,13 +55,16 @@ function createInitialSeedStudents(): StudentRecord[] {
       LastName: 'ใจมั่น',
       BirthDate: '2011-05-14',
       Gender: 'ชาย',
+      Ethnicity: 'ไทย',
       Level: 'ม.4',
-      ApplyType: 'โควตานักเรียนเดิม ม.3',
-      TrackChoice: 'วิทย์-คณิต',
+      ApplyType: 'โควตา',
+      TrackChoice: 'วิทยาศาสตร์ และคณิตศาสตร์',
       Phone: '089-412-5588',
       PrevSchool: 'โรงเรียนขาณุวิทยา',
+      PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.78',
       DocType: 'ปพ.1',
+      HouseCode: '62040100123',
       PhotoURL: 'mock-doc://student-photo/1100400123456',
       DocURL: 'mock-doc://porpor1/1100400123456',
       SpecialDocURL: 'mock-doc://quota-cert/1100400123456',
@@ -70,18 +73,18 @@ function createInitialSeedStudents(): StudentRecord[] {
       Status_S1: 'ผ่านการตรวจสอบ',
       Remark_S1: 'เอกสารครบถ้วนและชัดเจน',
       NameEN: '',
-      Nationality: '',
-      Religion: '',
+      Nationality: 'ไทย',
+      Religion: 'พุทธ',
       BloodGroup: '',
       MedicalAllergy: '',
       ConsentSensitive: false,
-      HouseNo: '',
-      Moo: '',
+      HouseNo: '99',
+      Moo: '1',
       Road: '',
-      SubDistrict: '',
-      District: '',
+      SubDistrict: 'แสนตอ',
+      District: 'ขาณุวรลักษบุรี',
       Province: 'กำแพงเพชร',
-      PostalCode: '',
+      PostalCode: '62130',
       FatherName: '',
       FatherID: '',
       FatherOccupation: '',
@@ -106,7 +109,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       Status_S3: 'ยังไม่ได้ดำเนินการ',
       Remark_S3: '',
       AdmissionResult: 'ผ่านการคัดเลือก (ตัวจริง)',
-      AssignedTrack: 'วิทย์-คณิต',
+      AssignedTrack: 'วิทยาศาสตร์ และคณิตศาสตร์',
       AssignedRoom: 'ม.4/1',
       ReserveRank: '',
       ConfirmDeadline: '2027-04-05',
@@ -120,13 +123,16 @@ function createInitialSeedStudents(): StudentRecord[] {
       LastName: 'สุขเจริญ',
       BirthDate: '2011-08-22',
       Gender: 'หญิง',
+      Ethnicity: 'ไทย',
       Level: 'ม.4',
-      ApplyType: 'ห้องเรียนทั่วไป (สอบคัดเลือก)',
-      TrackChoice: 'ศิลป์-คำนวณ',
+      ApplyType: 'รอบทั่วไป',
+      TrackChoice: 'ภาษาอังกฤษ',
       Phone: '081-904-3321',
       PrevSchool: 'โรงเรียนสลกบาตรวิทยา',
+      PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.25',
       DocType: 'ปพ.1',
+      HouseCode: '62040200456',
       PhotoURL: 'mock-doc://student-photo/1100400999999',
       DocURL: 'mock-doc://porpor1-blur/1100400999999',
       SpecialDocURL: '',
@@ -135,18 +141,18 @@ function createInitialSeedStudents(): StudentRecord[] {
       Status_S1: 'ต้องแก้ไขเอกสาร',
       Remark_S1: 'รูปถ่าย ปพ.1 ไม่ชัด กรุณาอัปโหลดใหม่',
       NameEN: '',
-      Nationality: '',
-      Religion: '',
+      Nationality: 'ไทย',
+      Religion: 'พุทธ',
       BloodGroup: '',
       MedicalAllergy: '',
       ConsentSensitive: false,
-      HouseNo: '',
-      Moo: '',
+      HouseNo: '45/2',
+      Moo: '3',
       Road: '',
-      SubDistrict: '',
-      District: '',
+      SubDistrict: 'สลกบาตร',
+      District: 'ขาณุวรลักษบุรี',
       Province: 'กำแพงเพชร',
-      PostalCode: '',
+      PostalCode: '62140',
       FatherName: '',
       FatherID: '',
       FatherOccupation: '',
@@ -185,13 +191,16 @@ function createInitialSeedStudents(): StudentRecord[] {
       LastName: 'วัฒนากูล',
       BirthDate: '2014-01-30',
       Gender: 'ชาย',
+      Ethnicity: 'ไทย',
       Level: 'ม.1',
-      ApplyType: 'นอกเขตพื้นที่บริการ',
-      TrackChoice: 'ห้องเรียนทั่วไป (วิทย์-คณิต)',
+      ApplyType: 'รอบทั่วไป (นอกเขตพื้นที่บริการ)',
+      TrackChoice: 'ไม่ต้องเลือกแผนการเรียน',
       Phone: '092-311-7745',
       PrevSchool: 'โรงเรียนอนุบาลขาณุวรลักษบุรี',
+      PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.12',
       DocType: 'ปพ.7',
+      HouseCode: '62040300789',
       PhotoURL: 'mock-doc://student-photo/1100400888888',
       DocURL: 'mock-doc://porpor7/1100400888888',
       SpecialDocURL: '',
@@ -200,18 +209,18 @@ function createInitialSeedStudents(): StudentRecord[] {
       Status_S1: 'รอตรวจสอบ',
       Remark_S1: '',
       NameEN: '',
-      Nationality: '',
-      Religion: '',
+      Nationality: 'ไทย',
+      Religion: 'พุทธ',
       BloodGroup: '',
       MedicalAllergy: '',
       ConsentSensitive: false,
-      HouseNo: '',
-      Moo: '',
+      HouseNo: '18',
+      Moo: '5',
       Road: '',
-      SubDistrict: '',
-      District: '',
+      SubDistrict: 'บ่อถ้ำ',
+      District: 'ขาณุวรลักษบุรี',
       Province: 'กำแพงเพชร',
-      PostalCode: '',
+      PostalCode: '62130',
       FatherName: '',
       FatherID: '',
       FatherOccupation: '',
@@ -271,13 +280,25 @@ export interface SubmitStep1Payload {
   LastName: string;
   BirthDate: string;
   Gender: string;
+  Nationality: string;
+  Ethnicity: string;
+  Religion: string;
   Level: 'ม.1' | 'ม.4';
   ApplyType: string;
   TrackChoice: string;
   Phone: string;
   PrevSchool: string;
+  PrevSchoolProvince: string;
   GPAX: string;
   DocType: 'ปพ.1' | 'ปพ.7';
+  HouseCode: string;
+  HouseNo: string;
+  Moo: string;
+  Road: string;
+  SubDistrict: string;
+  District: string;
+  Province: string;
+  PostalCode: string;
   PhotoMeta?: UploadedFileMeta;
   DocMeta?: UploadedFileMeta;
   SpecialDocMeta?: UploadedFileMeta;
@@ -348,6 +369,7 @@ interface MockStoreContextValue {
   // Student actions
   checkStatus: (nationalId: string) => Promise<ApiResult<StatusCheckResponse>>;
   verifyStudentAccess: (nationalId: string, birthDateBE: string) => Promise<ApiResult<StudentRecord>>;
+  getApplicationSlip: (nationalId: string, birthDateBE: string) => Promise<ApiResult<StudentRecord>>;
   getStudentById: (nationalId: string) => StudentRecord | undefined;
   submitStep1: (payload: SubmitStep1Payload) => Promise<ApiResult<StudentRecord>>;
   submitStep2: (payload: SubmitStep2Payload) => Promise<ApiResult<StudentRecord>>;
@@ -700,6 +722,45 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [verifyStudentDobMock]
   );
 
+  // Action: getApplicationSlip (for printing confirmation PDF for any submitted Step 1 applicant)
+  const getApplicationSlip = useCallback(
+    async (nationalId: string, birthDateBE: string): Promise<ApiResult<StudentRecord>> => {
+      const cleanId = sanitizeDigits(nationalId, 13);
+      if (!isValidThaiIDForApp(cleanId)) {
+        return {
+          ok: false,
+          error: 'INVALID_ID',
+          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก',
+        };
+      }
+      const normalizedDob = normalizeBirthDateToBE(birthDateBE);
+      if (!normalizedDob) {
+        return {
+          ok: false,
+          error: 'INVALID_DOB',
+          message: 'กรุณากรอกวัน/เดือน/ปีเกิด (พ.ศ.) ให้ครบถ้วน เช่น 14/05/2554',
+        };
+      }
+      if (!USE_MOCK_DATA) {
+        try {
+          return await gasPost<ApiResult<StudentRecord>>('getApplicationSlip', {
+            NationalID: cleanId,
+            BirthDateBE: normalizedDob,
+          });
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อระบบไม่สำเร็จ',
+          };
+        }
+      }
+      await sleep(250);
+      return verifyStudentDobMock(cleanId, normalizedDob);
+    },
+    [verifyStudentDobMock]
+  );
+
   // Action: submitStep1
   const submitStep1 = useCallback(
     async (payload: SubmitStep1Payload): Promise<ApiResult<StudentRecord>> => {
@@ -715,14 +776,22 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return {
           ok: false,
           error: 'INVALID_ID',
-          message: 'เลขประจำตัวประชาชน 13 หลักไม่ถูกต้องตามสูตร Checksum',
+          message: 'เลขประจำตัวประชาชน 13 หลักไม่ถูกต้อง',
+        };
+      }
+      const cleanHouseCode = sanitizeDigits(payload.HouseCode || '', 11);
+      if (cleanHouseCode && cleanHouseCode.length !== 11) {
+        return {
+          ok: false,
+          error: 'VALIDATION_ERROR',
+          message: 'รหัสประจำบ้านต้องเป็นตัวเลขครบ 11 หลัก',
         };
       }
       if (!payload.ConsentPDPA) {
         return {
           ok: false,
           error: 'VALIDATION_ERROR',
-          message: 'กรุณาติ๊กยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนส่งใบสมัคร',
+          message: 'กรุณาติ๊กยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร',
         };
       }
       if (!USE_MOCK_DATA) {
@@ -730,12 +799,13 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return await gasPost<ApiResult<StudentRecord>>('submitStep1', {
             ...payload,
             NationalID: cleanId,
+            HouseCode: cleanHouseCode,
           });
         } catch (err) {
           return {
             ok: false,
             error: 'VALIDATION_ERROR',
-            message: err instanceof Error ? err.message : 'เชื่อมต่อ GAS ไม่สำเร็จ',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อระบบไม่สำเร็จ',
           };
         }
       }
@@ -753,13 +823,25 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           LastName: payload.LastName.trim(),
           BirthDate: payload.BirthDate,
           Gender: payload.Gender,
+          Nationality: payload.Nationality.trim() || 'ไทย',
+          Ethnicity: payload.Ethnicity.trim() || 'ไทย',
+          Religion: payload.Religion.trim() || 'พุทธ',
           Level: payload.Level,
           ApplyType: payload.ApplyType,
           TrackChoice: payload.TrackChoice,
           Phone: payload.Phone.trim(),
           PrevSchool: payload.PrevSchool.trim(),
+          PrevSchoolProvince: payload.PrevSchoolProvince.trim(),
           GPAX: payload.GPAX.trim(),
           DocType: payload.DocType,
+          HouseCode: cleanHouseCode,
+          HouseNo: payload.HouseNo.trim(),
+          Moo: payload.Moo.trim(),
+          Road: payload.Road.trim(),
+          SubDistrict: payload.SubDistrict.trim(),
+          District: payload.District.trim(),
+          Province: payload.Province.trim(),
+          PostalCode: sanitizeDigits(payload.PostalCode, 5),
           PhotoURL: payload.PhotoMeta ? payload.PhotoMeta.dataUrl : existing.PhotoURL,
           DocURL: payload.DocMeta ? payload.DocMeta.dataUrl : existing.DocURL,
           SpecialDocURL: payload.SpecialDocMeta ? payload.SpecialDocMeta.dataUrl : existing.SpecialDocURL,
@@ -782,13 +864,16 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           LastName: payload.LastName.trim(),
           BirthDate: payload.BirthDate,
           Gender: payload.Gender,
+          Ethnicity: payload.Ethnicity.trim() || 'ไทย',
           Level: payload.Level,
           ApplyType: payload.ApplyType,
           TrackChoice: payload.TrackChoice,
           Phone: payload.Phone.trim(),
           PrevSchool: payload.PrevSchool.trim(),
+          PrevSchoolProvince: payload.PrevSchoolProvince.trim(),
           GPAX: payload.GPAX.trim(),
           DocType: payload.DocType,
+          HouseCode: cleanHouseCode,
           PhotoURL: payload.PhotoMeta?.dataUrl || '',
           DocURL: payload.DocMeta?.dataUrl || '',
           SpecialDocURL: payload.SpecialDocMeta?.dataUrl || '',
@@ -800,18 +885,18 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           Status_S1: 'รอตรวจสอบ',
           Remark_S1: '',
           NameEN: '',
-          Nationality: '',
-          Religion: '',
+          Nationality: payload.Nationality.trim() || 'ไทย',
+          Religion: payload.Religion.trim() || 'พุทธ',
           BloodGroup: '',
           MedicalAllergy: '',
           ConsentSensitive: false,
-          HouseNo: '',
-          Moo: '',
-          Road: '',
-          SubDistrict: '',
-          District: '',
-          Province: '',
-          PostalCode: '',
+          HouseNo: payload.HouseNo.trim(),
+          Moo: payload.Moo.trim(),
+          Road: payload.Road.trim(),
+          SubDistrict: payload.SubDistrict.trim(),
+          District: payload.District.trim(),
+          Province: payload.Province.trim(),
+          PostalCode: sanitizeDigits(payload.PostalCode, 5),
           FatherName: '',
           FatherID: '',
           FatherOccupation: '',
@@ -1717,6 +1802,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         resetMockData,
         checkStatus,
         verifyStudentAccess,
+        getApplicationSlip,
         getStudentById,
         submitStep1,
         submitStep2,
