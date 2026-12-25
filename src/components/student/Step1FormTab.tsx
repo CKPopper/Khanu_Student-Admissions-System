@@ -178,6 +178,7 @@ export const Step1FormTab: React.FC = () => {
   ]);
   const [docType, setDocType] = useState<DocTypeOption>('ปพ.1');
   const [consentPDPA, setConsentPDPA] = useState(false);
+  const [showRankValidation, setShowRankValidation] = useState(false);
 
   const isQuotaM4 = isM4Quota(level, m4ApplyType);
   const isGeneralM4 = isM4General(level, m4ApplyType);
@@ -327,12 +328,18 @@ export const Step1FormTab: React.FC = () => {
       );
       setRankedTracks(['', '', '', '']);
     } else {
-      const nextApplyType = (APPLY_TYPES_M4 as readonly string[]).includes(existing.ApplyType)
-        ? existing.ApplyType
+      const normalizedType = String(existing.ApplyType || '')
+        .trim()
+        .replace('โควต้า', 'โควตา');
+      const nextApplyType = (APPLY_TYPES_M4 as readonly string[]).includes(normalizedType)
+        ? normalizedType
         : APPLY_TYPES_M4[0];
       setM4ApplyType(nextApplyType);
       const validM4 = TRACK_OPTIONS_M4 as readonly string[];
-      const pick = (v?: string) => (v && validM4.includes(v) ? v : '');
+      const pick = (v?: string) => {
+        const cleanV = String(v || '').trim();
+        return cleanV && validM4.includes(cleanV) ? cleanV : '';
+      };
       if (nextApplyType === 'รอบทั่วไป') {
         setRankedTracks([
           pick(existing.TrackChoice),
@@ -378,6 +385,8 @@ export const Step1FormTab: React.FC = () => {
 
   const handleLevelChange = (nextLevel: LevelOption) => {
     setLevel(nextLevel);
+    setErrorMsg(null);
+    setShowRankValidation(false);
     if (nextLevel === 'ม.1') {
       setRankedTracks(['', '', '', '']);
       if (addressCompleteForZone) {
@@ -393,17 +402,28 @@ export const Step1FormTab: React.FC = () => {
 
   const handleM4ApplyTypeChange = (nextType: string) => {
     setM4ApplyType(nextType);
+    setErrorMsg(null);
+    setShowRankValidation(false);
     if (nextType === 'โควตา') {
       setRankedTracks(['', '', '', '']);
+      setPhotoMeta(undefined);
+      setDocMeta(undefined);
+      setSpecialDocMeta(undefined);
     }
   };
 
   const handleRankedTrackChange = (index: number, value: string) => {
+    // ป้องกันเลือกซ้ำแม้กรณีเบราว์เซอร์ข้าม disabled option
+    if (value && rankedTracks.some((picked, idx) => idx !== index && picked === value)) {
+      setErrorMsg(`แผนการเรียน "${value}" ถูกเลือกไว้แล้ว กรุณาเลือกแผนอื่นที่ไม่ซ้ำกัน`);
+      return;
+    }
     setRankedTracks((prev) => {
       const next: [string, string, string, string] = [...prev];
       next[index] = value;
       return next;
     });
+    setErrorMsg(null);
   };
 
   const handleMoveRankedTrack = (index: number, direction: -1 | 1) => {
@@ -420,6 +440,8 @@ export const Step1FormTab: React.FC = () => {
 
   const handleClearRankedTracks = () => {
     setRankedTracks(['', '', '', '']);
+    setShowRankValidation(false);
+    setErrorMsg(null);
   };
 
   const handlePostalCodeChange = (rawVal: string) => {
@@ -563,16 +585,26 @@ export const Step1FormTab: React.FC = () => {
       setErrorMsg('กรุณากรอกรหัสไปรษณีย์ให้ครบ 5 หลัก');
       return;
     }
+    const validM4List = TRACK_OPTIONS_M4 as readonly string[];
     if (isGeneralM4) {
-      if (rankedTracks.some((t) => !t)) {
+      if (rankedTracks.some((t) => !t || !validM4List.includes(t))) {
+        setShowRankValidation(true);
         setErrorMsg('ผู้สมัคร ม.4 รอบทั่วไป กรุณาเลือกแผนการเรียนให้ครบทั้ง 4 อันดับ');
+        document
+          .getElementById('m4-ranked-tracks-section')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       if (new Set(rankedTracks).size !== 4) {
+        setShowRankValidation(true);
         setErrorMsg('ไม่สามารถเลือกแผนการเรียนซ้ำกันได้ กรุณาตรวจสอบทั้ง 4 อันดับ');
+        document
+          .getElementById('m4-ranked-tracks-section')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
     }
+    setShowRankValidation(false);
     if (!consentPDPA) {
       setErrorMsg('กรุณาทำเครื่องหมายยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร');
       return;
@@ -1721,17 +1753,31 @@ export const Step1FormTab: React.FC = () => {
                   <Lock className="w-3.5 h-3.5 text-slate-400" />
                 </div>
               ) : (
-                <select
-                  value={m4ApplyType}
-                  onChange={(e) => handleM4ApplyTypeChange(e.target.value)}
-                  className="w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                <div
+                  className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11"
+                  role="radiogroup"
+                  aria-label="ประเภทการสมัคร ม.4"
                 >
-                  {APPLY_TYPES_M4.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
+                  {APPLY_TYPES_M4.map((opt) => {
+                    const active = m4ApplyType === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleM4ApplyTypeChange(opt)}
+                        className={`rounded-md text-sm font-medium transition-colors ${
+                          active
+                            ? 'bg-white text-[#4B236E] shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
 
@@ -1741,13 +1787,18 @@ export const Step1FormTab: React.FC = () => {
                 แผนการเรียน
               </label>
               {isGeneralM4 ? (
-                <a
-                  href="#m4-ranked-tracks-section"
-                  className="h-11 px-3 rounded-lg border border-[#DDD1EB] bg-[#F5F0FA] text-[#4B236E] text-sm font-medium flex items-center justify-between hover:bg-[#EDE4F7] transition-colors"
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('m4-ranked-tracks-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="w-full h-11 px-3 rounded-lg border border-[#DDD1EB] bg-[#F5F0FA] text-[#4B236E] text-sm font-medium flex items-center justify-between hover:bg-[#EDE4F7] transition-colors"
                 >
                   <span>เลือก 4 อันดับ ({filledTrackCount}/4)</span>
                   <ArrowDown className="w-3.5 h-3.5 shrink-0" />
-                </a>
+                </button>
               ) : (
                 <div className="h-11 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 text-sm flex items-center justify-between">
                   <span className="truncate">{NO_TRACK_LABEL}</span>
@@ -1904,13 +1955,16 @@ export const Step1FormTab: React.FC = () => {
             <div className="space-y-3">
               {([0, 1, 2, 3] as const).map((rankIdx) => {
                 const value = rankedTracks[rankIdx];
+                const isMissingError = showRankValidation && !value;
                 return (
                   <div
                     key={rankIdx}
                     className={`rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 transition-colors ${
-                      value
-                        ? 'bg-[#F5F0FA]/60 border-[#DDD1EB]'
-                        : 'bg-slate-50/60 border-slate-200'
+                      isMissingError
+                        ? 'bg-rose-50/70 border-rose-300'
+                        : value
+                          ? 'bg-[#F5F0FA]/60 border-[#DDD1EB]'
+                          : 'bg-slate-50/60 border-slate-200'
                     }`}
                   >
                     <div className="flex items-center gap-3 sm:w-44 shrink-0">
@@ -2104,6 +2158,16 @@ export const Step1FormTab: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-rose-900 text-sm"
+            >
+              <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
           <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-slate-500">
