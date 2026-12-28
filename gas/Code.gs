@@ -43,6 +43,9 @@ var STUDENT_HEADERS = [
   'UpdatedAt',
   'Ethnicity', 'PrevSchoolProvince', 'HouseCode',
   'TrackChoice2', 'TrackChoice3', 'TrackChoice4',
+  'Nickname', 'StudentPhone',
+  'BirthPlaceJSON', 'HealthJSON', 'DisadvantageJSON', 'LivingTravelJSON',
+  'SiblingsJSON', 'FatherJSON', 'MotherJSON', 'FamilyJSON', 'GuardianJSON', 'CurrAddressJSON',
 ];
 
 var LOG_HEADERS = [
@@ -373,12 +376,12 @@ function doPost(e) {
 /* ==================== PUBLIC STUDENT ACTIONS ==================== */
 
 function handleCheckStatus_(payload) {
-  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.nationalId || payload.NationalID || '', 13);
   if (!isValidThaiId_(id)) {
     return {
       ok: false,
       error: 'INVALID_ID',
-      message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (ไม่ผ่านการตรวจสอบ Checksum 13 หลัก)',
+      message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)',
     };
   }
 
@@ -431,9 +434,9 @@ function handleSubmitStep1_(payload) {
     return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับสมัครในขั้นตอนที่ 1 แล้ว' };
   }
 
-  var id = sanitizeDigits_(payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.NationalID || '', 13);
   if (!isValidThaiId_(id)) {
-    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชน 13 หลักไม่ถูกต้อง' };
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)' };
   }
   var houseCode = sanitizeDigits_(payload.HouseCode || '', 11);
   if (houseCode && houseCode.length !== 11) {
@@ -445,6 +448,19 @@ function handleSubmitStep1_(payload) {
 
   var reqLevel = str_(payload.Level);
   var reqApplyType = str_(payload.ApplyType);
+  if (reqLevel === 'ม.1') {
+    var normProv = str_(payload.Province).replace(/^(จังหวัด|จ\.)/, '').trim();
+    var normDist = str_(payload.District).replace(/^(อำเภอ|อ\.)/, '').trim();
+    var normSub = str_(payload.SubDistrict).replace(/^(ตำบล|ต\.)/, '').trim();
+    var m1ServiceSubDistricts = ['แสนตอ', 'เกาะตาล', 'ยางสูง', 'ป่าพุทรา'];
+    var inM1Zone =
+      normProv === 'กำแพงเพชร' &&
+      normDist === 'ขาณุวรลักษบุรี' &&
+      m1ServiceSubDistricts.indexOf(normSub) !== -1;
+    reqApplyType = inM1Zone
+      ? 'รอบทั่วไป (ในเขตพื้นที่บริการ)'
+      : 'รอบทั่วไป (นอกเขตพื้นที่บริการ)';
+  }
   var isQuotaM4 = reqLevel === 'ม.4' && reqApplyType === 'โควตา';
   var isGeneralM4 = reqLevel === 'ม.4' && reqApplyType === 'รอบทั่วไป';
 
@@ -612,10 +628,10 @@ function handleSubmitStep1_(payload) {
 }
 
 function handleGetApplicationSlip_(payload) {
-  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.nationalId || payload.NationalID || '', 13);
   var birthDateBE = str_(payload.birthDateBE || payload.BirthDateBE || '');
   if (!isValidThaiId_(id)) {
-    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก' };
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)' };
   }
   var authCheck = verifyStudentDob_(id, birthDateBE);
   if (!authCheck.ok) {
@@ -625,11 +641,11 @@ function handleGetApplicationSlip_(payload) {
 }
 
 function handleVerifyStudentAccess_(payload) {
-  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.nationalId || payload.NationalID || '', 13);
   var birthDateBE = str_(payload.birthDateBE || payload.BirthDateBE || '');
 
   if (!isValidThaiId_(id)) {
-    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (ไม่ผ่านการตรวจสอบ Checksum 13 หลัก)' };
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)' };
   }
   var normalizedInput = normalizeBirthDateToBE_(birthDateBE);
   if (!normalizedInput) {
@@ -696,9 +712,13 @@ function handleSubmitStep2_(payload) {
     return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับบันทึกข้อมูลมอบตัว (ขั้นที่ 2) แล้ว' };
   }
 
-  var id = sanitizeDigits_(payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.NationalID || '', 13);
   if (!isValidThaiId_(id)) {
-    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
+    return {
+      ok: false,
+      error: 'INVALID_ID',
+      message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)',
+    };
   }
   var authCheck = verifyStudentDob_(id, payload.BirthDateBE || payload.birthDateBE || '');
   if (!authCheck.ok) return authCheck.error;
@@ -749,18 +769,30 @@ function handleSubmitStep2_(payload) {
       Province: str_(payload.Province),
       PostalCode: sanitizeDigits_(payload.PostalCode || '', 5),
       FatherName: str_(payload.FatherName),
-      FatherID: sanitizeDigits_(payload.FatherID || '', 13),
+      FatherID: sanitizePersonId_(payload.FatherID || '', 13),
       FatherOccupation: str_(payload.FatherOccupation),
       FatherPhone: str_(payload.FatherPhone),
       MotherName: str_(payload.MotherName),
-      MotherID: sanitizeDigits_(payload.MotherID || '', 13),
+      MotherID: sanitizePersonId_(payload.MotherID || '', 13),
       MotherOccupation: str_(payload.MotherOccupation),
       MotherPhone: str_(payload.MotherPhone),
       GuardianRelation: str_(payload.GuardianRelation),
       GuardianName: str_(payload.GuardianName),
-      GuardianID: sanitizeDigits_(payload.GuardianID || '', 13),
+      GuardianID: sanitizePersonId_(payload.GuardianID || '', 13),
       GuardianOccupation: str_(payload.GuardianOccupation),
       GuardianPhone: str_(payload.GuardianPhone),
+      Nickname: str_(payload.Nickname),
+      StudentPhone: str_(payload.StudentPhone),
+      BirthPlaceJSON: str_(payload.BirthPlaceJSON),
+      HealthJSON: str_(payload.HealthJSON),
+      DisadvantageJSON: str_(payload.DisadvantageJSON),
+      LivingTravelJSON: str_(payload.LivingTravelJSON),
+      SiblingsJSON: str_(payload.SiblingsJSON),
+      FatherJSON: str_(payload.FatherJSON),
+      MotherJSON: str_(payload.MotherJSON),
+      FamilyJSON: str_(payload.FamilyJSON),
+      GuardianJSON: str_(payload.GuardianJSON),
+      CurrAddressJSON: str_(payload.CurrAddressJSON),
       SubmittedAt_S2: now,
       Status_S2: 'รอตรวจสอบ',
       UpdatedAt: now,
@@ -779,9 +811,9 @@ function handleSubmitStep3_(payload) {
     return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับส่งเอกสารเพิ่มเติม (ขั้นที่ 3) แล้ว' };
   }
 
-  var id = sanitizeDigits_(payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.NationalID || '', 13);
   if (!isValidThaiId_(id)) {
-    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง' };
+    return { ok: false, error: 'INVALID_ID', message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)' };
   }
 
   // 1) ตรวจสอบสิทธิ์และวันเดือนปีเกิด (พ.ศ.) แบบ Read-only ก่อนอัปโหลดไฟล์ (ไม่ถือ Lock)
@@ -1462,9 +1494,10 @@ function findRowIndexById_(sheet, nationalId) {
   var idColIdx = STUDENT_HEADERS.indexOf('NationalID') + 1;
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return -1;
+  var target = sanitizePersonId_(nationalId, 13);
   var vals = sheet.getRange(2, idColIdx, lastRow - 1, 1).getValues();
   for (var i = 0; i < vals.length; i++) {
-    if (String(vals[i][0]).replace(/\D/g, '') === nationalId) {
+    if (sanitizePersonId_(vals[i][0], 13) === target) {
       return i + 2;
     }
   }
@@ -1546,19 +1579,30 @@ function sanitizeDigits_(val, maxLen) {
   return String(val || '').replace(/\D/g, '').slice(0, maxLen || 13);
 }
 
+function sanitizePersonId_(val, maxLen) {
+  var limit = maxLen || 13;
+  var s = String(val || '').trim().toUpperCase();
+  if (s.charAt(0) === 'G') {
+    return ('G' + s.slice(1).replace(/\D/g, '')).slice(0, limit);
+  }
+  return s.replace(/\D/g, '').slice(0, limit);
+}
+
 function str_(val) {
   return val === undefined || val === null ? '' : String(val).trim();
 }
 
 function isValidThaiId_(id) {
-  var digits = sanitizeDigits_(id, 13);
-  if (digits.length !== 13) return false;
+  var normalized = sanitizePersonId_(id, 13);
+  if (/^G\d{12}$/.test(normalized)) return true;
+  if (/^00\d{11}$/.test(normalized)) return true;
+  if (!/^\d{13}$/.test(normalized)) return false;
   var sum = 0;
   for (var i = 0; i < 12; i++) {
-    sum += Number(digits[i]) * (13 - i);
+    sum += Number(normalized[i]) * (13 - i);
   }
   var check = (11 - (sum % 11)) % 10;
-  return check === Number(digits[12]);
+  return check === Number(normalized[12]);
 }
 
 function maskNamePDPA_(prefix, first, last) {

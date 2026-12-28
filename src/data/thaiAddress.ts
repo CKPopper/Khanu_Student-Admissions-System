@@ -54,9 +54,9 @@ export const M1_SERVICE_AREA_DISTRICT = 'ขาณุวรลักษบุร
 export const M1_SERVICE_AREA_SUBDISTRICTS = ['แสนตอ', 'เกาะตาล', 'ยางสูง', 'ป่าพุทรา'] as const;
 
 export function isInM1ServiceArea(province: string, district: string, subDistrict: string): boolean {
-  const p = province.trim();
-  const d = district.trim().replace(/^อำเภอ/, '').trim();
-  const s = subDistrict.trim().replace(/^ตำบล/, '').trim();
+  const p = province.trim().replace(/^(จังหวัด|จ\.)/, '').trim();
+  const d = district.trim().replace(/^(อำเภอ|อ\.)/, '').trim();
+  const s = subDistrict.trim().replace(/^(ตำบล|ต\.)/, '').trim();
   return (
     p === M1_SERVICE_AREA_PROVINCE &&
     d === M1_SERVICE_AREA_DISTRICT &&

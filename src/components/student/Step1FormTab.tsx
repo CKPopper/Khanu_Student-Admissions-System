@@ -166,9 +166,6 @@ export const Step1FormTab: React.FC = () => {
 
   // Level, ApplyType, TrackChoice
   const [level, setLevel] = useState<LevelOption>('ม.4');
-  const [m1ServiceArea, setM1ServiceArea] = useState<'ในเขตพื้นที่บริการ' | 'นอกเขตพื้นที่บริการ'>(
-    'นอกเขตพื้นที่บริการ'
-  );
   const [m4ApplyType, setM4ApplyType] = useState<string>(APPLY_TYPES_M4[0]);
   const [rankedTracks, setRankedTracks] = useState<[string, string, string, string]>([
     '',
@@ -258,14 +255,9 @@ export const Step1FormTab: React.FC = () => {
     () => isInM1ServiceArea(province, district, subDistrict),
     [province, district, subDistrict]
   );
-
-  useEffect(() => {
-    if (level === 'ม.1' && addressCompleteForZone) {
-      setM1ServiceArea(
-        addressInM1ServiceArea ? 'ในเขตพื้นที่บริการ' : 'นอกเขตพื้นที่บริการ'
-      );
-    }
-  }, [level, addressCompleteForZone, addressInM1ServiceArea]);
+  const m1ServiceArea: 'ในเขตพื้นที่บริการ' | 'นอกเขตพื้นที่บริการ' = addressInM1ServiceArea
+    ? 'ในเขตพื้นที่บริการ'
+    : 'นอกเขตพื้นที่บริการ';
 
   // Clamp birth day when month or Buddhist Era year changes
   const maxBirthDay = useMemo(
@@ -321,11 +313,6 @@ export const Step1FormTab: React.FC = () => {
 
     setLevel(existing.Level);
     if (existing.Level === 'ม.1') {
-      setM1ServiceArea(
-        existing.ApplyType.includes('ในเขต')
-          ? 'ในเขตพื้นที่บริการ'
-          : 'นอกเขตพื้นที่บริการ'
-      );
       setRankedTracks(['', '', '', '']);
     } else {
       const normalizedType = String(existing.ApplyType || '')
@@ -389,11 +376,6 @@ export const Step1FormTab: React.FC = () => {
     setShowRankValidation(false);
     if (nextLevel === 'ม.1') {
       setRankedTracks(['', '', '', '']);
-      if (addressCompleteForZone) {
-        setM1ServiceArea(
-          addressInM1ServiceArea ? 'ในเขตพื้นที่บริการ' : 'นอกเขตพื้นที่บริการ'
-        );
-      }
     } else {
       setM4ApplyType(APPLY_TYPES_M4[0]);
       setRankedTracks(['', '', '', '']);
@@ -1851,65 +1833,108 @@ export const Step1FormTab: React.FC = () => {
             </div>
           )}
 
-          {/* 1.5.1 เขตพื้นที่บริการ สำหรับ ม.1 */}
+          {/* 1.5.1 เขตพื้นที่บริการ สำหรับ ม.1 (ล็อกอิงจากที่อยู่ตามทะเบียนบ้านเท่านั้น) */}
           {level === 'ม.1' && (
             <div className="pt-2 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium text-slate-800">
-                  เขตพื้นที่บริการ (สำหรับผู้สมัครชั้น ม.1)
+                <p className="text-sm font-medium text-slate-800 flex items-center gap-1.5">
+                  <span>เขตพื้นที่บริการ (สำหรับผู้สมัครชั้น ม.1)</span>
+                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 </p>
-                {addressCompleteForZone && (
-                  <span className="text-xs font-medium text-[#4B236E]">
-                    ตรวจสอบจากที่อยู่ตามทะเบียนบ้านอัตโนมัติ: {m1ServiceArea}
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B236E] bg-[#F5F0FA] border border-[#DDD1EB] rounded-lg px-2.5 py-1">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>
+                    {addressCompleteForZone
+                      ? `ล็อกตามทะเบียนบ้าน: ${m1ServiceArea}`
+                      : 'กรุณากรอกที่อยู่ตามทะเบียนบ้านเพื่อคำนวณอัตโนมัติ'}
                   </span>
-                )}
+                </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <label
-                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
-                    m1ServiceArea === 'ในเขตพื้นที่บริการ'
+
+              {!addressCompleteForZone && (
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                  <span>
+                    ไม่สามารถเลือกเขตพื้นที่บริการเองได้ กรุณาระบุจังหวัด อำเภอ/เขต และตำบล/แขวง ในส่วน “ที่อยู่ตามทะเบียนบ้าน” ด้านบนให้ครบถ้วน
+                  </span>
+                </p>
+              )}
+
+              <div
+                className="grid grid-cols-1 md:grid-cols-2 gap-3 select-none"
+                role="radiogroup"
+                aria-label="เขตพื้นที่บริการ (คำนวณอัตโนมัติจากที่อยู่ตามทะเบียนบ้าน)"
+                aria-disabled="true"
+              >
+                <div
+                  aria-checked={addressCompleteForZone && m1ServiceArea === 'ในเขตพื้นที่บริการ'}
+                  role="radio"
+                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-not-allowed transition-colors ${
+                    addressCompleteForZone && m1ServiceArea === 'ในเขตพื้นที่บริการ'
                       ? 'bg-[#F5F0FA] border-[#4B236E] text-[#361752]'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                      : 'bg-slate-50 border-slate-200 text-slate-400 opacity-75'
                   }`}
                 >
                   <input
                     type="radio"
                     name="m1ServiceArea"
-                    checked={m1ServiceArea === 'ในเขตพื้นที่บริการ'}
-                    onChange={() => setM1ServiceArea('ในเขตพื้นที่บริการ')}
-                    className="mt-1 h-4 w-4 text-[#4B236E] focus:ring-[#4B236E]"
+                    checked={addressCompleteForZone && m1ServiceArea === 'ในเขตพื้นที่บริการ'}
+                    disabled
+                    readOnly
+                    tabIndex={-1}
+                    className="mt-1 h-4 w-4 accent-[#4B236E] cursor-not-allowed pointer-events-none"
                   />
-                  <div className="space-y-0.5 text-sm">
-                    <p className="font-semibold">ในเขตพื้นที่บริการ</p>
+                  <div className="space-y-0.5 text-sm flex-1 min-w-0">
+                    <p className="font-semibold flex items-center justify-between gap-2">
+                      <span>ในเขตพื้นที่บริการ</span>
+                      {addressCompleteForZone && m1ServiceArea === 'ในเขตพื้นที่บริการ' && (
+                        <Lock className="w-3.5 h-3.5 text-[#4B236E] shrink-0" />
+                      )}
+                    </p>
                     <p className="text-xs opacity-85 leading-relaxed">
                       ครอบคลุม 4 ตำบล ในอำเภอขาณุวรลักษบุรี จังหวัดกำแพงเพชร ได้แก่{' '}
                       {M1_SERVICE_AREA_SUBDISTRICTS.map((s) => `ตำบล${s}`).join(' ')}
                     </p>
                   </div>
-                </label>
+                </div>
 
-                <label
-                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
-                    m1ServiceArea === 'นอกเขตพื้นที่บริการ'
+                <div
+                  aria-checked={addressCompleteForZone && m1ServiceArea === 'นอกเขตพื้นที่บริการ'}
+                  role="radio"
+                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-not-allowed transition-colors ${
+                    addressCompleteForZone && m1ServiceArea === 'นอกเขตพื้นที่บริการ'
                       ? 'bg-[#F5F0FA] border-[#4B236E] text-[#361752]'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                      : 'bg-slate-50 border-slate-200 text-slate-400 opacity-75'
                   }`}
                 >
                   <input
                     type="radio"
                     name="m1ServiceArea"
-                    checked={m1ServiceArea === 'นอกเขตพื้นที่บริการ'}
-                    onChange={() => setM1ServiceArea('นอกเขตพื้นที่บริการ')}
-                    className="mt-1 h-4 w-4 text-[#4B236E] focus:ring-[#4B236E]"
+                    checked={addressCompleteForZone && m1ServiceArea === 'นอกเขตพื้นที่บริการ'}
+                    disabled
+                    readOnly
+                    tabIndex={-1}
+                    className="mt-1 h-4 w-4 accent-[#4B236E] cursor-not-allowed pointer-events-none"
                   />
-                  <div className="space-y-0.5 text-sm">
-                    <p className="font-semibold">นอกเขตพื้นที่บริการ</p>
+                  <div className="space-y-0.5 text-sm flex-1 min-w-0">
+                    <p className="font-semibold flex items-center justify-between gap-2">
+                      <span>นอกเขตพื้นที่บริการ</span>
+                      {addressCompleteForZone && m1ServiceArea === 'นอกเขตพื้นที่บริการ' && (
+                        <Lock className="w-3.5 h-3.5 text-[#4B236E] shrink-0" />
+                      )}
+                    </p>
                     <p className="text-xs opacity-85 leading-relaxed">
                       กรณีที่อยู่ตามทะเบียนบ้านไม่อยู่ใน 4 ตำบลข้างต้น
                     </p>
                   </div>
-                </label>
+                </div>
               </div>
+
+              {addressCompleteForZone && (
+                <p className="text-[11px] text-slate-500">
+                  อ้างอิงจากที่อยู่ตามทะเบียนบ้าน: ตำบล{subDistrict} อำเภอ{district} จังหวัด{province} (หากต้องการเปลี่ยนเขต กรุณาแก้ไขที่อยู่ตามทะเบียนบ้านด้านบน)
+                </p>
+              )}
             </div>
           )}
         </section>

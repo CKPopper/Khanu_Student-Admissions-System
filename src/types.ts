@@ -97,6 +97,18 @@ export interface StudentRecord {
   GuardianID: string;
   GuardianOccupation: string;
   GuardianPhone: string;
+  Nickname?: string;
+  StudentPhone?: string;
+  BirthPlaceJSON?: string;
+  HealthJSON?: string;
+  DisadvantageJSON?: string;
+  LivingTravelJSON?: string;
+  SiblingsJSON?: string;
+  FatherJSON?: string;
+  MotherJSON?: string;
+  FamilyJSON?: string;
+  GuardianJSON?: string;
+  CurrAddressJSON?: string;
   SubmittedAt_S2: string;
   Status_S2: StepStatus;
   Remark_S2: string;

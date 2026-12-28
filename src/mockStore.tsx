@@ -13,12 +13,14 @@ import {
   ViewMode,
 } from './types';
 import { gasPost, USE_MOCK_DATA } from './config';
+import { isInM1ServiceArea } from './data/thaiAddress';
 import {
   isValidThaiIDForApp,
   maskNamePDPA,
   normalizeBirthDateToBE,
   nowTimestampString,
   sanitizeDigits,
+  sanitizePersonID,
 } from './utils';
 
 const ADMIN_TOKEN_KEY = 'kanu_mock_admin_token';
@@ -343,6 +345,18 @@ export interface SubmitStep2Payload {
   GuardianID: string;
   GuardianOccupation: string;
   GuardianPhone: string;
+  Nickname?: string;
+  StudentPhone?: string;
+  BirthPlaceJSON?: string;
+  HealthJSON?: string;
+  DisadvantageJSON?: string;
+  LivingTravelJSON?: string;
+  SiblingsJSON?: string;
+  FatherJSON?: string;
+  MotherJSON?: string;
+  FamilyJSON?: string;
+  GuardianJSON?: string;
+  CurrAddressJSON?: string;
 }
 
 export interface SubmitStep3Payload {
@@ -510,7 +524,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const jumpToStudentTabWithId = useCallback(
     (tab: StudentTab, nationalId: string, birthDateBE?: string) => {
-      setPrefillNationalId(sanitizeDigits(nationalId, 13));
+      setPrefillNationalId(sanitizePersonID(nationalId, 13));
       if (birthDateBE !== undefined) {
         setPrefillBirthDateBE(birthDateBE);
       }
@@ -540,7 +554,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const getStudentById = useCallback(
     (nationalId: string) => {
-      const clean = sanitizeDigits(nationalId, 13);
+      const clean = sanitizePersonID(nationalId, 13);
       return students.find((s) => s.NationalID === clean);
     },
     [students]
@@ -549,12 +563,12 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: checkStatus
   const checkStatus = useCallback(
     async (nationalId: string): Promise<ApiResult<StatusCheckResponse>> => {
-      const clean = sanitizeDigits(nationalId, 13);
+      const clean = sanitizePersonID(nationalId, 13);
       if (!isValidThaiIDForApp(clean)) {
         return {
           ok: false,
           error: 'INVALID_ID',
-          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (ไม่ผ่านการตรวจสอบ Checksum 13 หลัก)',
+          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)',
         };
       }
       if (!USE_MOCK_DATA) {
@@ -617,7 +631,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const verifyStudentDobMock = useCallback(
     (nationalId: string, birthDateBE: string): ApiResult<StudentRecord> => {
-      const cleanId = sanitizeDigits(nationalId, 13);
+      const cleanId = sanitizePersonID(nationalId, 13);
       const now = Date.now();
       const entry = dobFailMap[cleanId];
       if (entry && entry.lockedUntil > now) {
@@ -682,7 +696,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: verifyStudentAccess (for Step 2 & Step 3 unlock and editing)
   const verifyStudentAccess = useCallback(
     async (nationalId: string, birthDateBE: string): Promise<ApiResult<StudentRecord>> => {
-      const cleanId = sanitizeDigits(nationalId, 13);
+      const cleanId = sanitizePersonID(nationalId, 13);
       if (!isValidThaiIDForApp(cleanId)) {
         return {
           ok: false,
@@ -737,7 +751,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Action: getApplicationSlip (for printing confirmation PDF for any submitted Step 1 applicant)
   const getApplicationSlip = useCallback(
     async (nationalId: string, birthDateBE: string): Promise<ApiResult<StudentRecord>> => {
-      const cleanId = sanitizeDigits(nationalId, 13);
+      const cleanId = sanitizePersonID(nationalId, 13);
       if (!isValidThaiIDForApp(cleanId)) {
         return {
           ok: false,
@@ -783,7 +797,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'ขณะนี้ระบบปิดรับสมัครในขั้นตอนที่ 1 แล้ว',
         };
       }
-      const cleanId = sanitizeDigits(payload.NationalID, 13);
+      const cleanId = sanitizePersonID(payload.NationalID, 13);
       if (!isValidThaiIDForApp(cleanId)) {
         return {
           ok: false,
@@ -823,8 +837,12 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       await sleep(420);
 
-      const isQuotaM4 = payload.Level === 'ม.4' && payload.ApplyType === 'โควตา';
-      const isGeneralM4 = payload.Level === 'ม.4' && payload.ApplyType === 'รอบทั่วไป';
+      const resolvedApplyType =
+        payload.Level === 'ม.1'
+          ? `รอบทั่วไป (${isInM1ServiceArea(payload.Province, payload.District, payload.SubDistrict) ? 'ในเขตพื้นที่บริการ' : 'นอกเขตพื้นที่บริการ'})`
+          : payload.ApplyType;
+      const isQuotaM4 = payload.Level === 'ม.4' && resolvedApplyType === 'โควตา';
+      const isGeneralM4 = payload.Level === 'ม.4' && resolvedApplyType === 'รอบทั่วไป';
 
       let resolvedTrack1 = 'ไม่ต้องเลือกแผนการเรียน';
       let resolvedTrack2 = '';
@@ -873,7 +891,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           Ethnicity: payload.Ethnicity.trim() || 'ไทย',
           Religion: payload.Religion.trim() || 'พุทธ',
           Level: payload.Level,
-          ApplyType: payload.ApplyType,
+          ApplyType: resolvedApplyType,
           TrackChoice: resolvedTrack1,
           TrackChoice2: resolvedTrack2,
           TrackChoice3: resolvedTrack3,
@@ -919,7 +937,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           Gender: payload.Gender,
           Ethnicity: payload.Ethnicity.trim() || 'ไทย',
           Level: payload.Level,
-          ApplyType: payload.ApplyType,
+          ApplyType: resolvedApplyType,
           TrackChoice: resolvedTrack1,
           TrackChoice2: resolvedTrack2,
           TrackChoice3: resolvedTrack3,
@@ -1001,12 +1019,12 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'ขณะนี้ระบบปิดรับบันทึกข้อมูลมอบตัว (ขั้นที่ 2) แล้ว',
         };
       }
-      const cleanId = sanitizeDigits(payload.NationalID, 13);
+      const cleanId = sanitizePersonID(payload.NationalID, 13);
       if (!isValidThaiIDForApp(cleanId)) {
         return {
           ok: false,
           error: 'INVALID_ID',
-          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง',
+          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)',
         };
       }
       if (!USE_MOCK_DATA) {
@@ -1067,18 +1085,30 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         Province: payload.Province.trim(),
         PostalCode: sanitizeDigits(payload.PostalCode, 5),
         FatherName: payload.FatherName.trim(),
-        FatherID: sanitizeDigits(payload.FatherID, 13),
+        FatherID: sanitizePersonID(payload.FatherID, 13),
         FatherOccupation: payload.FatherOccupation.trim(),
         FatherPhone: payload.FatherPhone.trim(),
         MotherName: payload.MotherName.trim(),
-        MotherID: sanitizeDigits(payload.MotherID, 13),
+        MotherID: sanitizePersonID(payload.MotherID, 13),
         MotherOccupation: payload.MotherOccupation.trim(),
         MotherPhone: payload.MotherPhone.trim(),
         GuardianRelation: payload.GuardianRelation,
         GuardianName: payload.GuardianName.trim(),
-        GuardianID: sanitizeDigits(payload.GuardianID, 13),
+        GuardianID: sanitizePersonID(payload.GuardianID, 13),
         GuardianOccupation: payload.GuardianOccupation.trim(),
         GuardianPhone: payload.GuardianPhone.trim(),
+        Nickname: payload.Nickname?.trim() ?? existing.Nickname ?? '',
+        StudentPhone: payload.StudentPhone?.trim() ?? existing.StudentPhone ?? '',
+        BirthPlaceJSON: payload.BirthPlaceJSON ?? existing.BirthPlaceJSON ?? '',
+        HealthJSON: payload.HealthJSON ?? existing.HealthJSON ?? '',
+        DisadvantageJSON: payload.DisadvantageJSON ?? existing.DisadvantageJSON ?? '',
+        LivingTravelJSON: payload.LivingTravelJSON ?? existing.LivingTravelJSON ?? '',
+        SiblingsJSON: payload.SiblingsJSON ?? existing.SiblingsJSON ?? '',
+        FatherJSON: payload.FatherJSON ?? existing.FatherJSON ?? '',
+        MotherJSON: payload.MotherJSON ?? existing.MotherJSON ?? '',
+        FamilyJSON: payload.FamilyJSON ?? existing.FamilyJSON ?? '',
+        GuardianJSON: payload.GuardianJSON ?? existing.GuardianJSON ?? '',
+        CurrAddressJSON: payload.CurrAddressJSON ?? existing.CurrAddressJSON ?? '',
         SubmittedAt_S2: ts,
         Status_S2: 'รอตรวจสอบ',
         UpdatedAt: ts,
@@ -1099,7 +1129,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'ขณะนี้ระบบปิดรับอัปโหลดหลักฐานเพิ่มเติม (ขั้นที่ 3) แล้ว',
         };
       }
-      const cleanId = sanitizeDigits(payload.NationalID, 13);
+      const cleanId = sanitizePersonID(payload.NationalID, 13);
       if (!isValidThaiIDForApp(cleanId)) {
         return {
           ok: false,

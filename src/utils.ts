@@ -8,19 +8,34 @@ import {
 } from './types';
 
 /**
- * Strip non-digit characters from National ID input.
+ * Strip non-digit characters from numeric input.
  */
 export function sanitizeDigits(value: string, maxLen = 13): string {
   return value.replace(/\D/g, '').slice(0, maxLen);
 }
 
 /**
- * Format 13-digit Thai National ID as X-XXXX-XXXXX-XX-X for display.
+ * Sanitize personal ID supporting:
+ * - Thai 13-digit ID (digits only)
+ * - G-Code (leading G/g normalized to uppercase G + up to 12 digits)
+ * - Stateless ID (leading 00 + up to 11 digits)
+ */
+export function sanitizePersonID(value: string, maxLen = 13): string {
+  const trimmed = String(value || '').trim().toUpperCase();
+  if (trimmed.startsWith('G')) {
+    const restDigits = trimmed.slice(1).replace(/\D/g, '');
+    return `G${restDigits}`.slice(0, maxLen);
+  }
+  return trimmed.replace(/\D/g, '').slice(0, maxLen);
+}
+
+/**
+ * Format 13-char Thai National ID / G-Code / 00-prefix ID as X-XXXX-XXXXX-XX-X for display.
  */
 export function formatThaiID(id: string): string {
-  const digits = sanitizeDigits(id, 13);
-  if (digits.length !== 13) return id;
-  return `${digits[0]}-${digits.slice(1, 5)}-${digits.slice(5, 10)}-${digits.slice(10, 12)}-${digits[12]}`;
+  const normalized = sanitizePersonID(id, 13);
+  if (normalized.length !== 13) return id;
+  return `${normalized[0]}-${normalized.slice(1, 5)}-${normalized.slice(5, 10)}-${normalized.slice(10, 12)}-${normalized[12]}`;
 }
 
 /**
@@ -38,19 +53,43 @@ export function validateThaiIDChecksum(id: string): boolean {
   return checkDigit === Number(digits[12]);
 }
 
+/**
+ * Validates all 3 supported ID formats:
+ * a) Thai ID: 13 digits passing standard checksum
+ * b) G-Code: uppercase G + 12 digits (13 chars total)
+ * c) Stateless: 00 + 11 digits (13 digits total)
+ */
+export function validatePersonID(id: string): {
+  valid: boolean;
+  kind?: 'thai' | 'gcode' | 'stateless';
+  normalized: string;
+} {
+  const normalized = sanitizePersonID(id, 13);
+  if (/^G\d{12}$/.test(normalized)) {
+    return { valid: true, kind: 'gcode', normalized };
+  }
+  if (/^00\d{11}$/.test(normalized)) {
+    return { valid: true, kind: 'stateless', normalized };
+  }
+  if (/^\d{13}$/.test(normalized) && validateThaiIDChecksum(normalized)) {
+    return { valid: true, kind: 'thai', normalized };
+  }
+  return { valid: false, normalized };
+}
+
 export function isSeedTestID(id: string): boolean {
   return (SEED_TEST_IDS as readonly string[]).includes(id.replace(/\D/g, ''));
 }
 
 /**
- * Validates a real Thai 13-digit National ID checksum.
- * Allows seed test IDs only when USE_MOCK_DATA is true (local prototype preview).
+ * Validates Thai ID checksum, G-Code (G + 12 digits), or stateless ID (00 + 11 digits).
+ * Also allows seed test IDs when USE_MOCK_DATA is true (local prototype preview).
  */
 export function isValidThaiIDForApp(id: string): boolean {
-  const digits = id.replace(/\D/g, '');
-  if (!/^\d{13}$/.test(digits)) return false;
-  if (USE_MOCK_DATA && isSeedTestID(digits)) return true;
-  return validateThaiIDChecksum(digits);
+  const normalized = sanitizePersonID(id, 13);
+  if (normalized.length !== 13) return false;
+  if (USE_MOCK_DATA && isSeedTestID(normalized)) return true;
+  return validatePersonID(normalized).valid;
 }
 
 /**
