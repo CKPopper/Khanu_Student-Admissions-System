@@ -25,7 +25,7 @@ import {
   formatThaiDateOnly,
   formatThaiDateTime,
   formatThaiID,
-  sanitizeDigits,
+  sanitizePersonID,
 } from '../../utils';
 import { CampusBanner } from '../SchoolImages';
 import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
@@ -46,10 +46,10 @@ export const StatusCheckTab: React.FC = () => {
   const [result, setResult] = useState<StatusCheckResponse | null>(null);
 
   const runCheck = async (targetId: string) => {
-    const clean = sanitizeDigits(targetId, 13);
+    const clean = sanitizePersonID(targetId, 13);
     if (clean.length !== 13) {
       setErrorCode('INVALID_ID');
-      setErrorMsg('กรุณากรอกเลขประจำตัวประชาชนให้ครบ 13 หลัก');
+      setErrorMsg('กรุณากรอกเลขประจำตัวประชาชน / รหัส G-Code / 00 ให้ครบ 13 ตัวอักษร');
       setResult(null);
       return;
     }
@@ -156,18 +156,17 @@ export const StatusCheckTab: React.FC = () => {
             htmlFor="status-national-id"
             className="block text-sm font-medium text-slate-800"
           >
-            เลขประจำตัวประชาชนผู้สมัคร (13 หลัก)
+            เลขประจำตัวประชาชน / รหัส G-Code / ผู้ไม่มีสัญชาติ 00+11หลัก
           </label>
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
               <input
                 id="status-national-id"
                 type="text"
-                inputMode="numeric"
                 maxLength={13}
                 value={inputId}
-                onChange={(e) => setInputId(sanitizeDigits(e.target.value, 13))}
-                placeholder="กรอกเลขประจำตัวประชาชน 13 หลัก"
+                onChange={(e) => setInputId(sanitizePersonID(e.target.value, 13))}
+                placeholder="เช่น 1100400123456 หรือ G123456789012"
                 className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
               <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-mono tabular-nums">

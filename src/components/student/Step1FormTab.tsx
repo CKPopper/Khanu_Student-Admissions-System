@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Printer,
   RotateCcw,
   ShieldAlert,
   Upload,
@@ -51,6 +52,7 @@ import {
   isValidThaiIDForApp,
   normalizeBirthDateToBE,
   sanitizeDigits,
+  sanitizePersonID,
 } from '../../utils';
 import { downloadSlipAsPdf } from '../../utils/confirmationPdf';
 import { SchoolEmblem } from '../SchoolImages';
@@ -271,7 +273,7 @@ export const Step1FormTab: React.FC = () => {
   }, [birthDay, maxBirthDay]);
 
   const loadExistingIntoForm = (id: string) => {
-    const clean = sanitizeDigits(id, 13);
+    const clean = sanitizePersonID(id, 13);
     const existing = getStudentById(clean);
     if (!existing) {
       setIsRevisionMode(false);
@@ -527,7 +529,7 @@ export const Step1FormTab: React.FC = () => {
     setErrorMsg(null);
 
     if (!isValidThaiIDForApp(nationalId)) {
-      setErrorMsg('เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก');
+      setErrorMsg('เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)');
       return;
     }
     if (!firstName.trim() || !lastName.trim()) {
@@ -648,8 +650,13 @@ export const Step1FormTab: React.FC = () => {
     setErrorMsg(null);
     try {
       await downloadSlipAsPdf(submittedRecord);
-    } catch {
-      setErrorMsg('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองกดใหม่อีกครั้ง');
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : '';
+      setErrorMsg(
+        detail
+          ? `ไม่สามารถสร้างไฟล์ PDF ได้ (${detail}) สามารถกดปุ่ม "สั่งพิมพ์" แล้วเลือกบันทึกเป็น PDF แทนได้`
+          : 'ไม่สามารถสร้างไฟล์ PDF ได้ สามารถกดปุ่ม "สั่งพิมพ์" แล้วเลือกบันทึกเป็น PDF แทนได้'
+      );
     } finally {
       setDownloadingPdf(false);
     }
@@ -658,10 +665,10 @@ export const Step1FormTab: React.FC = () => {
   const handleLookupSlip = async (e: React.FormEvent) => {
     e.preventDefault();
     setSlipLookupError(null);
-    const cleanId = sanitizeDigits(slipLookupId, 13);
+    const cleanId = sanitizePersonID(slipLookupId, 13);
     const normalizedDob = normalizeBirthDateToBE(slipLookupDobBE);
     if (!isValidThaiIDForApp(cleanId)) {
-      setSlipLookupError('เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก');
+      setSlipLookupError('เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)');
       return;
     }
     if (!normalizedDob) {
@@ -779,16 +786,24 @@ export const Step1FormTab: React.FC = () => {
           <div className="flex flex-wrap gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] text-white text-xs sm:text-sm font-medium transition-colors"
+            >
+              <Printer className="w-4 h-4" />
+              <span>สั่งพิมพ์ / บันทึก PDF</span>
+            </button>
+            <button
+              type="button"
               disabled={downloadingPdf}
               onClick={() => void handleDownloadPdf()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-xs sm:text-sm font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-[#4B236E]/40 hover:bg-[#F5F0FA] disabled:bg-slate-100 disabled:text-slate-400 text-[#4B236E] text-xs sm:text-sm font-medium transition-colors"
             >
               {downloadingPdf ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Download className="w-4 h-4" />
               )}
-              <span>{downloadingPdf ? 'กำลังสร้างไฟล์ PDF...' : 'พิมพ์ใบยืนยันการสมัคร (.PDF)'}</span>
+              <span>{downloadingPdf ? 'กำลังสร้างไฟล์ PDF...' : 'ดาวน์โหลดไฟล์ PDF'}</span>
             </button>
             <button
               type="button"
@@ -1004,16 +1019,15 @@ export const Step1FormTab: React.FC = () => {
                 htmlFor="slip-national-id"
                 className="block text-xs font-medium text-slate-700 mb-1.5"
               >
-                เลขประจำตัวประชาชน 13 หลัก
+                เลขประจำตัวประชาชน / รหัส G-Code / ผู้ไม่มีสัญชาติ 00+11หลัก
               </label>
               <input
                 id="slip-national-id"
                 type="text"
-                inputMode="numeric"
                 maxLength={13}
                 value={slipLookupId}
-                onChange={(e) => setSlipLookupId(sanitizeDigits(e.target.value, 13))}
-                placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+                onChange={(e) => setSlipLookupId(sanitizePersonID(e.target.value, 13))}
+                placeholder="เช่น 1100400123456 หรือ G123456789012"
                 className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
             </div>
@@ -1153,12 +1167,11 @@ export const Step1FormTab: React.FC = () => {
               <div className="relative">
                 <input
                   type="text"
-                  inputMode="numeric"
                   maxLength={13}
                   required
                   value={nationalId}
                   onChange={(e) => {
-                    const val = sanitizeDigits(e.target.value, 13);
+                    const val = sanitizePersonID(e.target.value, 13);
                     setNationalId(val);
                     if (val.length === 13 && getStudentById(val)) {
                       loadExistingIntoForm(val);
@@ -1166,7 +1179,7 @@ export const Step1FormTab: React.FC = () => {
                       setIsRevisionMode(false);
                     }
                   }}
-                  placeholder="กรอกเลข 13 หลัก"
+                  placeholder="13 หลัก / G + 12 หลัก / 00 + 11 หลัก"
                   className="w-full h-11 pl-3.5 pr-12 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-mono tabular-nums">

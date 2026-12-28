@@ -21,7 +21,7 @@ import {
   formatThaiID,
   isValidThaiIDForApp,
   normalizeBirthDateToBE,
-  sanitizeDigits,
+  sanitizePersonID,
 } from '../../utils';
 import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
 
@@ -61,7 +61,7 @@ export const Step3FormTab: React.FC = () => {
     setSavedRecord(null);
     setSubmitError(null);
 
-    const clean = sanitizeDigits(targetId, 13);
+    const clean = sanitizePersonID(targetId, 13);
     const normalizedDob = normalizeBirthDateToBE(targetDobBE);
 
     void (async () => {
@@ -71,7 +71,7 @@ export const Step3FormTab: React.FC = () => {
         setVerifiedDobBE('');
         setGateError({
           code: 'INVALID_ID',
-          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง กรุณาตรวจสอบให้ครบ 13 หลัก',
+          message: 'เลขประจำตัวประชาชนไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, รหัส G + 12 หลัก หรือ 00 + 11 หลัก)',
         });
         return;
       }
@@ -263,7 +263,7 @@ export const Step3FormTab: React.FC = () => {
             ยืนยันตัวตนก่อนอัปโหลดหรือแก้ไขเอกสารเพิ่มเติม
           </h2>
           <p className="text-xs text-slate-500">
-            กรอกเลขประจำตัวประชาชน 13 หลัก และวัน/เดือน/ปีเกิด (พ.ศ.) ที่ใช้ตอนสมัครเรียน (เช่น 14/05/2554)
+            กรอกเลขประจำตัวประชาชน 13 หลัก และวัน/เดือน/ปีเกิด (พ.ศ.) ที่ใช้ตอนสมัครเรียน (เช่น 14052554)
           </p>
         </div>
         <form
@@ -278,16 +278,15 @@ export const Step3FormTab: React.FC = () => {
               htmlFor="step3-national-id"
               className="block text-xs font-medium text-slate-700 mb-1.5"
             >
-              เลขประจำตัวประชาชน 13 หลัก
+              เลขประจำตัวประชาชน / รหัส G-Code / ผู้ไม่มีสัญชาติ 00+11หลัก
             </label>
             <input
               id="step3-national-id"
               type="text"
-              inputMode="numeric"
               maxLength={13}
               value={lookupId}
-              onChange={(e) => setLookupId(sanitizeDigits(e.target.value, 13))}
-              placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+              onChange={(e) => setLookupId(sanitizePersonID(e.target.value, 13))}
+              placeholder="เช่น 1100400123456 หรือ G123456789012"
               className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums tracking-wider placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
             />
           </div>

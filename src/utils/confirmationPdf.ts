@@ -81,6 +81,7 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
     boxSizing: 'border-box',
     zIndex: '-1',
   });
+  host.id = '__kanu_pdf_slip__';
 
   // Header
   const header = makeEl('div', {
@@ -100,7 +101,6 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
 
   const crest = document.createElement('img');
   crest.src = `${import.meta.env.BASE_URL}assets/aistudio/cropped-logo-khanu512_8972c15f.png`;
-  crest.crossOrigin = 'anonymous';
   Object.assign(crest.style, {
     width: '68px',
     height: '68px',
@@ -112,8 +112,16 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
       resolve();
       return;
     }
-    crest.onload = () => resolve();
-    crest.onerror = () => resolve();
+    const timer = window.setTimeout(resolve, 2000);
+    const done = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    crest.onload = done;
+    crest.onerror = () => {
+      crest.style.display = 'none';
+      done();
+    };
   });
 
   const titleBox = makeEl('div');
@@ -275,9 +283,41 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
     const canvas = await html2canvas(host, {
       scale: 2,
       useCORS: true,
+      allowTaint: false,
       backgroundColor: '#FFFFFF',
       logging: false,
       width: 794,
+      windowWidth: 794,
+      scrollX: 0,
+      scrollY: 0,
+      x: 0,
+      y: 0,
+      onclone: (clonedDoc) => {
+        // Strip Tailwind v4 stylesheets that contain oklch() colors incompatible with html2canvas v1.4
+        clonedDoc.querySelectorAll('style').forEach((el) => el.remove());
+        clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach((el) => {
+          const href = el.getAttribute('href') || '';
+          if (!href.includes('fonts.googleapis.com')) {
+            el.remove();
+          }
+        });
+        const clonedHost = clonedDoc.getElementById('__kanu_pdf_slip__');
+        if (clonedHost) {
+          clonedDoc.body.innerHTML = '';
+          clonedDoc.body.style.margin = '0';
+          clonedDoc.body.style.padding = '0';
+          clonedDoc.body.style.backgroundColor = '#FFFFFF';
+          clonedDoc.body.style.fontFamily = "'Kanit', sans-serif";
+          Object.assign(clonedHost.style, {
+            position: 'static',
+            left: '0',
+            top: '0',
+            zIndex: '1',
+            margin: '0',
+          });
+          clonedDoc.body.appendChild(clonedHost);
+        }
+      },
     });
 
     const imgData = canvas.toDataURL('image/png');
