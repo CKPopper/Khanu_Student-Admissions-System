@@ -134,7 +134,7 @@ export const StatusCheckTab: React.FC = () => {
           stepNo: 3,
           tab: 'step3',
           title: 'ขั้นที่ 3 · ส่งหลักฐานเอกสารเพิ่มเติม',
-          subtitle: 'ปพ.1 ฉบับสมบูรณ์ ทะเบียนบ้าน บัตรประชาชน',
+          subtitle: 'ปพ.1 สำเร็จการศึกษา ทะเบียนบ้านบิดา-มารดา-ผู้ปกครอง และเอกสารอื่นๆ',
           status: result.Status_S3,
           remark: result.Remark_S3,
         },
@@ -549,9 +549,9 @@ export const StatusCheckTab: React.FC = () => {
           </div>
           <div className="bg-white border border-slate-200 rounded-xl p-5">
             <p className="text-xs font-medium text-[#4B236E] mb-1">03. ส่งเอกสารเพิ่มเติม</p>
-            <p className="text-sm font-medium text-slate-900">อัปโหลดหลักฐานฉบับสมบูรณ์</p>
+            <p className="text-sm font-medium text-slate-900">อัปโหลดหลักฐานการมอบตัว</p>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-              ส่ง ปพ.1 ฉบับสมบูรณ์ ทะเบียนบ้าน และบัตรประชาชนเพื่อจบขั้นตอนมอบตัว
+              ส่ง ปพ.1 สำเร็จการศึกษา ทะเบียนบ้านบิดา มารดา ผู้ปกครอง (ถ้ามี) และเอกสารอื่นๆ เพื่อจบขั้นตอนมอบตัว
             </p>
           </div>
         </section>

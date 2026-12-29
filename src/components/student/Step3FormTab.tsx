@@ -49,6 +49,7 @@ export const Step3FormTab: React.FC = () => {
   const [porPor1FullMeta, setPorPor1FullMeta] = useState<UploadedFileMeta | undefined>();
   const [houseRegMeta, setHouseRegMeta] = useState<UploadedFileMeta | undefined>();
   const [idCardMeta, setIdCardMeta] = useState<UploadedFileMeta | undefined>();
+  const [guardianHouseRegMeta, setGuardianHouseRegMeta] = useState<UploadedFileMeta | undefined>();
   const [otherDocMeta, setOtherDocMeta] = useState<UploadedFileMeta | undefined>();
   const [busySlot, setBusySlot] = useState<string | null>(null);
 
@@ -106,6 +107,7 @@ export const Step3FormTab: React.FC = () => {
       setPorPor1FullMeta(undefined);
       setHouseRegMeta(undefined);
       setIdCardMeta(undefined);
+      setGuardianHouseRegMeta(undefined);
       setOtherDocMeta(undefined);
     })();
   };
@@ -130,7 +132,7 @@ export const Step3FormTab: React.FC = () => {
   }, [prefillNationalId, prefillBirthDateBE]);
 
   const handlePickFile = async (
-    slot: 'pp1' | 'house' | 'idcard' | 'other',
+    slot: 'pp1' | 'house' | 'idcard' | 'guardianHouse' | 'other',
     file: File | undefined
   ) => {
     if (!file || unlockedStudent?.Status_S3 === 'ผ่านการตรวจสอบ') return;
@@ -145,6 +147,7 @@ export const Step3FormTab: React.FC = () => {
       if (slot === 'pp1') setPorPor1FullMeta(meta);
       if (slot === 'house') setHouseRegMeta(meta);
       if (slot === 'idcard') setIdCardMeta(meta);
+      if (slot === 'guardianHouse') setGuardianHouseRegMeta(meta);
       if (slot === 'other') setOtherDocMeta(meta);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'ไม่สามารถประมวลผลไฟล์ได้');
@@ -162,22 +165,39 @@ export const Step3FormTab: React.FC = () => {
     }
 
     const hasAnyNewFile = Boolean(
-      porPor1FullMeta || houseRegMeta || idCardMeta || otherDocMeta
+      porPor1FullMeta || houseRegMeta || idCardMeta || guardianHouseRegMeta || otherDocMeta
     );
     const hasAnyExistingFile = Boolean(
       unlockedStudent.PorPor1FullURL ||
         unlockedStudent.HouseRegURL ||
         unlockedStudent.IDCardURL ||
+        unlockedStudent.GuardianHouseRegURL ||
         unlockedStudent.OtherDocURL
     );
 
     if (!hasAnyNewFile && !hasAnyExistingFile) {
-      setSubmitError('กรุณาอัปโหลดไฟล์เอกสารอย่างน้อย 1 รายการก่อนส่งข้อมูล');
+      setSubmitError('กรุณาอัปโหลดไฟล์เอกสารบังคับให้ครบทั้ง 3 รายการก่อนส่งข้อมูล');
       return;
     }
+
+    const missingRequired: string[] = [];
+    if (!porPor1FullMeta && !unlockedStudent.PorPor1FullURL) {
+      missingRequired.push('1. ปพ.1 สำเร็จการศึกษา');
+    }
+    if (!houseRegMeta && !unlockedStudent.HouseRegURL) {
+      missingRequired.push('2. ทะเบียนบ้านบิดา');
+    }
+    if (!idCardMeta && !unlockedStudent.IDCardURL) {
+      missingRequired.push('3. ทะเบียนบ้านมารดา');
+    }
+    if (missingRequired.length > 0) {
+      setSubmitError(`กรุณาอัปโหลดเอกสารบังคับให้ครบถ้วน: ${missingRequired.join(', ')}`);
+      return;
+    }
+
     if (hasAnyNewFile) {
       const sizeCheck = validateTotalUploadSize(
-        [porPor1FullMeta, houseRegMeta, idCardMeta, otherDocMeta],
+        [porPor1FullMeta, houseRegMeta, idCardMeta, guardianHouseRegMeta, otherDocMeta],
         7
       );
       if (!sizeCheck.ok) {
@@ -194,6 +214,7 @@ export const Step3FormTab: React.FC = () => {
       PorPor1FullMeta: porPor1FullMeta,
       HouseRegMeta: houseRegMeta,
       IDCardMeta: idCardMeta,
+      GuardianHouseRegMeta: guardianHouseRegMeta,
       OtherDocMeta: otherDocMeta,
     });
     setSubmitting(false);
@@ -208,6 +229,7 @@ export const Step3FormTab: React.FC = () => {
     setPorPor1FullMeta(undefined);
     setHouseRegMeta(undefined);
     setIdCardMeta(undefined);
+    setGuardianHouseRegMeta(undefined);
     setOtherDocMeta(undefined);
   };
 
@@ -471,7 +493,7 @@ export const Step3FormTab: React.FC = () => {
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Step3FileSlot
-              title="1. ปพ.1 ฉบับสมบูรณ์"
+              title="1. ปพ.1 สำเร็จการศึกษา (บังคับ)"
               subtitle="สำเนาระเบียนแสดงผลการเรียนด้านหน้า-หลัง (เว้นว่างได้หากส่งแก้ไขเฉพาะไฟล์อื่น)"
               existingUrl={unlockedStudent.PorPor1FullURL}
               newMeta={porPor1FullMeta}
@@ -481,8 +503,8 @@ export const Step3FormTab: React.FC = () => {
               onClear={() => setPorPor1FullMeta(undefined)}
             />
             <Step3FileSlot
-              title="2. สำเนาทะเบียนบ้าน"
-              subtitle="หน้าที่มีชื่อนักเรียน บิดา มารดา พร้อมรับรองสำเนาถูกต้อง"
+              title="2. ทะเบียนบ้านบิดา (บังคับ)"
+              subtitle="หน้าที่มีชื่อบิดาชัดเจน พร้อมรับรองสำเนาถูกต้อง"
               existingUrl={unlockedStudent.HouseRegURL}
               newMeta={houseRegMeta}
               busy={busySlot === 'house'}
@@ -491,8 +513,8 @@ export const Step3FormTab: React.FC = () => {
               onClear={() => setHouseRegMeta(undefined)}
             />
             <Step3FileSlot
-              title="3. สำเนาบัตรประจำตัวประชาชน"
-              subtitle="บัตรประจำตัวประชาชนนักเรียน (ด้านหน้า)"
+              title="3. ทะเบียนบ้านมารดา (บังคับ)"
+              subtitle="หน้าที่มีชื่อมารดาชัดเจน พร้อมรับรองสำเนาถูกต้อง"
               existingUrl={unlockedStudent.IDCardURL}
               newMeta={idCardMeta}
               busy={busySlot === 'idcard'}
@@ -501,7 +523,17 @@ export const Step3FormTab: React.FC = () => {
               onClear={() => setIdCardMeta(undefined)}
             />
             <Step3FileSlot
-              title="4. เอกสารอื่นๆ"
+              title="4. ทะเบียนบ้านผู้ปกครอง (กรณีผู้ปกครองไม่ใช่ บิดา-มารดา)"
+              subtitle="หน้าที่มีชื่อผู้ปกครองชัดเจน แนบเฉพาะกรณีผู้ปกครองไม่ใช่บิดาหรือมารดา"
+              existingUrl={unlockedStudent.GuardianHouseRegURL || ''}
+              newMeta={guardianHouseRegMeta}
+              busy={busySlot === 'guardianHouse'}
+              disabled={isLocked}
+              onPick={(f) => void handlePickFile('guardianHouse', f)}
+              onClear={() => setGuardianHouseRegMeta(undefined)}
+            />
+            <Step3FileSlot
+              title="5. เอกสารอื่นๆ"
               subtitle="ใบเปลี่ยนชื่อ-สกุล หรือหลักฐานเพิ่มเติม (ไม่บังคับ)"
               existingUrl={unlockedStudent.OtherDocURL}
               newMeta={otherDocMeta}

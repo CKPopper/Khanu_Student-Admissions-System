@@ -46,6 +46,7 @@ var STUDENT_HEADERS = [
   'Nickname', 'StudentPhone',
   'BirthPlaceJSON', 'HealthJSON', 'DisadvantageJSON', 'LivingTravelJSON',
   'SiblingsJSON', 'FatherJSON', 'MotherJSON', 'FamilyJSON', 'GuardianJSON', 'CurrAddressJSON',
+  'GuardianHouseRegURL',
 ];
 
 var LOG_HEADERS = [
@@ -95,8 +96,11 @@ function setupSheets() {
 
   var configSheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
   if (configSheet.getLastRow() === 1) {
-    configSheet.getRange(2, 1, 4, 3).setValues([
-      ['IS_OPEN_STEP1', 'true', 'เปิดรับสมัครขั้นที่ 1'],
+    configSheet.getRange(2, 1, 7, 3).setValues([
+      ['IS_OPEN_STEP1', 'true', 'เปิดรับสมัครขั้นที่ 1 (สวิตช์หลัก)'],
+      ['IS_OPEN_STEP1_M1', 'true', 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.1 รอบทั่วไป'],
+      ['IS_OPEN_STEP1_M4_QUOTA', 'true', 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.4 รอบโควตา'],
+      ['IS_OPEN_STEP1_M4_GENERAL', 'true', 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.4 รอบทั่วไป'],
       ['IS_OPEN_STEP2', 'true', 'เปิดบันทึกข้อมูลมอบตัวขั้นที่ 2'],
       ['IS_OPEN_STEP3', 'true', 'เปิดส่งเอกสารเพิ่มเติมขั้นที่ 3'],
       ['IS_OPEN_RESULT', 'true', 'เปิดประกาศผลการคัดเลือก'],
@@ -502,6 +506,15 @@ function handleSubmitStep1_(payload) {
   }
   var isQuotaM4 = reqLevel === 'ม.4' && reqApplyType === 'โควตา';
   var isGeneralM4 = reqLevel === 'ม.4' && reqApplyType === 'รอบทั่วไป';
+  if (reqLevel === 'ม.1' && !cfg.IS_OPEN_STEP1_M1) {
+    return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับสมัครชั้น ม.1 รอบทั่วไปแล้ว' };
+  }
+  if (isQuotaM4 && !cfg.IS_OPEN_STEP1_M4_QUOTA) {
+    return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับสมัครชั้น ม.4 รอบโควตาแล้ว' };
+  }
+  if (isGeneralM4 && !cfg.IS_OPEN_STEP1_M4_GENERAL) {
+    return { ok: false, error: 'STEP_CLOSED', message: 'ขณะนี้ระบบปิดรับสมัครชั้น ม.4 รอบทั่วไปแล้ว' };
+  }
 
   var resolvedTrack1 = 'ไม่ต้องเลือกแผนการเรียน';
   var resolvedTrack2 = '';
@@ -884,22 +897,48 @@ function handleSubmitStep3_(payload) {
     };
   }
 
+  var hasMetaUpload_ = function (meta) {
+    return Boolean(meta && meta.dataUrl && String(meta.dataUrl).indexOf('data:') === 0);
+  };
+  var missingRequired = [];
+  if (!hasMetaUpload_(payload.PorPor1FullMeta) && !preCheck.PorPor1FullURL) {
+    missingRequired.push('1. ปพ.1 สำเร็จการศึกษา');
+  }
+  if (!hasMetaUpload_(payload.HouseRegMeta) && !preCheck.HouseRegURL) {
+    missingRequired.push('2. ทะเบียนบ้านบิดา');
+  }
+  if (!hasMetaUpload_(payload.IDCardMeta) && !preCheck.IDCardURL) {
+    missingRequired.push('3. ทะเบียนบ้านมารดา');
+  }
+  if (missingRequired.length > 0) {
+    return {
+      ok: false,
+      error: 'VALIDATION_ERROR',
+      message: 'กรุณาอัปโหลดเอกสารบังคับให้ครบถ้วน: ' + missingRequired.join(', '),
+    };
+  }
+
   // 2) อัปโหลดไฟล์เข้า Google Drive นอก LockService เพื่อไม่ให้บล็อกคิวคนอื่น
   var pp1Url = '';
   var houseUrl = '';
   var idCardUrl = '';
+  var guardianHouseUrl = '';
   var otherUrl = '';
   try {
     validateTotalUploadSize_([
       payload.PorPor1FullMeta,
       payload.HouseRegMeta,
       payload.IDCardMeta,
+      payload.GuardianHouseRegMeta,
       payload.OtherDocMeta,
     ], 7);
-    pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta);
-    houseUrl = maybeUploadFile_(id, 'HouseReg', payload.HouseRegMeta);
-    idCardUrl = maybeUploadFile_(id, 'IDCard', payload.IDCardMeta);
-    otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta);
+    // คงชื่อคอลัมน์เดิมใน Google Sheets (PorPor1FullURL / HouseRegURL / IDCardURL / OtherDocURL)
+    // และเพิ่ม GuardianHouseRegURL ต่อท้าย เพื่อไม่ให้กระทบข้อมูลเดิมในชีต
+    pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta); // 1. ปพ.1 สำเร็จการศึกษา
+    houseUrl = maybeUploadFile_(id, 'FatherHouseReg', payload.HouseRegMeta); // 2. ทะเบียนบ้านบิดา
+    idCardUrl = maybeUploadFile_(id, 'MotherHouseReg', payload.IDCardMeta); // 3. ทะเบียนบ้านมารดา
+    guardianHouseUrl = maybeUploadFile_(id, 'GuardianHouseReg', payload.GuardianHouseRegMeta); // 4. ทะเบียนบ้านผู้ปกครอง
+    otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta); // 5. เอกสารอื่นๆ
   } catch (uploadErr) {
     return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
   }
@@ -936,10 +975,26 @@ function handleSubmitStep3_(payload) {
     }
 
     var now = new Date().toISOString();
+    var finalPp1Url = pp1Url || current.PorPor1FullURL || '';
+    var finalHouseUrl = houseUrl || current.HouseRegURL || '';
+    var finalIdCardUrl = idCardUrl || current.IDCardURL || '';
+    var missingAfterLock = [];
+    if (!finalPp1Url) missingAfterLock.push('1. ปพ.1 สำเร็จการศึกษา');
+    if (!finalHouseUrl) missingAfterLock.push('2. ทะเบียนบ้านบิดา');
+    if (!finalIdCardUrl) missingAfterLock.push('3. ทะเบียนบ้านมารดา');
+    if (missingAfterLock.length > 0) {
+      return {
+        ok: false,
+        error: 'VALIDATION_ERROR',
+        message: 'กรุณาอัปโหลดเอกสารบังคับให้ครบถ้วน: ' + missingAfterLock.join(', '),
+      };
+    }
+
     var updated = mergeObjects_(current, {
-      PorPor1FullURL: pp1Url || current.PorPor1FullURL || '',
-      HouseRegURL: houseUrl || current.HouseRegURL || '',
-      IDCardURL: idCardUrl || current.IDCardURL || '',
+      PorPor1FullURL: finalPp1Url,
+      HouseRegURL: finalHouseUrl,
+      IDCardURL: finalIdCardUrl,
+      GuardianHouseRegURL: guardianHouseUrl || current.GuardianHouseRegURL || '',
       OtherDocURL: otherUrl || current.OtherDocURL || '',
       SubmittedAt_S3: now,
       Status_S3: 'รอตรวจสอบ',
@@ -1216,24 +1271,37 @@ function handleAdminUpdateConfig_(token, payload) {
 
   var key = str_(payload.key);
   var value = payload.value ? 'true' : 'false';
-  var allowed = ['IS_OPEN_STEP1', 'IS_OPEN_STEP2', 'IS_OPEN_STEP3', 'IS_OPEN_RESULT'];
-  if (allowed.indexOf(key) === -1) {
+  var descriptions = {
+    IS_OPEN_STEP1: 'เปิดรับสมัครขั้นที่ 1 (สวิตช์หลัก)',
+    IS_OPEN_STEP1_M1: 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.1 รอบทั่วไป',
+    IS_OPEN_STEP1_M4_QUOTA: 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.4 รอบโควตา',
+    IS_OPEN_STEP1_M4_GENERAL: 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.4 รอบทั่วไป',
+    IS_OPEN_STEP2: 'เปิดบันทึกข้อมูลมอบตัวขั้นที่ 2',
+    IS_OPEN_STEP3: 'เปิดส่งเอกสารเพิ่มเติมขั้นที่ 3',
+    IS_OPEN_RESULT: 'เปิดประกาศผลการคัดเลือก',
+  };
+  if (!descriptions[key]) {
     return { ok: false, error: 'VALIDATION_ERROR', message: 'คีย์การตั้งค่าไม่ถูกต้อง' };
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
   var data = sheet.getDataRange().getValues();
+  var found = false;
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === key) {
       sheet.getRange(i + 1, 2).setValue(value);
-      CacheService.getScriptCache().remove('cfg_flags_v1');
-      appendLog_(user, 'adminUpdateConfig', '-', key + ' → ' + value);
-      SpreadsheetApp.flush();
-      return { ok: true, data: getConfigFlags_() };
+      found = true;
+      break;
     }
   }
-  return { ok: false, error: 'NOT_FOUND', message: 'ไม่พบคีย์การตั้งค่าในชีต Config' };
+  if (!found) {
+    sheet.appendRow([key, value, descriptions[key]]);
+  }
+  CacheService.getScriptCache().remove('cfg_flags_v1');
+  appendLog_(user, 'adminUpdateConfig', '-', key + ' → ' + value);
+  SpreadsheetApp.flush();
+  return { ok: true, data: getConfigFlags_() };
 }
 
 function handleAdminListAdmins_(token) {
@@ -1520,6 +1588,9 @@ function getConfigFlags_() {
   var rows = sheet.getDataRange().getValues();
   var flags = {
     IS_OPEN_STEP1: true,
+    IS_OPEN_STEP1_M1: true,
+    IS_OPEN_STEP1_M4_QUOTA: true,
+    IS_OPEN_STEP1_M4_GENERAL: true,
     IS_OPEN_STEP2: true,
     IS_OPEN_STEP3: true,
     IS_OPEN_RESULT: true,

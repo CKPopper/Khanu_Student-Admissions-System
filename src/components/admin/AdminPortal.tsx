@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -481,44 +482,203 @@ export const AdminPortal: React.FC = () => {
 
         {/* Live Config Controls (Super Admin only when connected to GAS) */}
         {!USE_MOCK_DATA && isSuperAdmin && (
-          <section className="no-print bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-[#4B236E]">ควบคุมระบบเปิด-ปิด:</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              {(
-                [
-                  { key: 'IS_OPEN_STEP1', label: 'ขั้นที่ 1' },
-                  { key: 'IS_OPEN_STEP2', label: 'ขั้นที่ 2' },
-                  { key: 'IS_OPEN_STEP3', label: 'ขั้นที่ 3' },
-                  { key: 'IS_OPEN_RESULT', label: 'ประกาศผล' },
-                ] as Array<{ key: keyof SystemConfigFlags; label: string }>
-              ).map(({ key, label }) => {
-                const active = configFlags[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => toggleConfigFlag(key)}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-slate-100 border-slate-200 text-slate-500'
-                    }`}
-                  >
-                    <span>{label}: {active ? 'เปิด' : 'ปิด'}</span>
-                  </button>
-                );
-              })}
+          <section className="no-print bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#F5F0FA] text-[#4B236E] flex items-center justify-center shrink-0 mt-0.5">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    ควบคุมการเปิด-ปิดระบบรับสมัคร
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    กดสวิตช์เพื่อเปิดหรือปิดรับข้อมูลแต่ละขั้นตอนและแต่ละรอบ (มีผลทันทีกับหน้าฝั่งนักเรียน)
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 disabled={refreshing}
                 onClick={() => void handleRefreshFromGas()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 disabled:opacity-50 shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 <span>รีเฟรช</span>
               </button>
+            </div>
+
+            {/* ขั้นที่ 1: แยกสวิตช์หลัก + ระดับชั้น/รอบ */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900">
+                    ขั้นที่ 1 · รับสมัคร และแนบเอกสาร (สวิตช์หลัก)
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    เปิด/ปิดการรับสมัครขั้นที่ 1 ทั้งระบบ หากปิดจะระงับทุกระดับชั้นและทุกรอบด้านล่างทันที
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`text-xs font-medium hidden sm:inline ${
+                      configFlags.IS_OPEN_STEP1 ? 'text-emerald-700' : 'text-slate-500'
+                    }`}
+                  >
+                    {configFlags.IS_OPEN_STEP1 ? 'เปิดรับอยู่' : 'ปิดรับแล้ว'}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={configFlags.IS_OPEN_STEP1}
+                    aria-label="เปิดหรือปิดรับสมัครขั้นที่ 1 ทั้งระบบ"
+                    onClick={() => toggleConfigFlag('IS_OPEN_STEP1')}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] ${
+                      configFlags.IS_OPEN_STEP1 ? 'bg-emerald-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                        configFlags.IS_OPEN_STEP1 ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-3 border-t border-slate-200/80">
+                {(
+                  [
+                    {
+                      key: 'IS_OPEN_STEP1_M1',
+                      label: 'ม.1 · รอบทั่วไป',
+                      desc: 'เปิดรับสมัครชั้น ม.1 (คำนวณในเขต/นอกเขตจากที่อยู่อัตโนมัติ)',
+                    },
+                    {
+                      key: 'IS_OPEN_STEP1_M4_QUOTA',
+                      label: 'ม.4 · รอบโควตา',
+                      desc: 'เปิดรับสมัครชั้น ม.4 ประเภทโควตา (ไม่ต้องอัปโหลดไฟล์)',
+                    },
+                    {
+                      key: 'IS_OPEN_STEP1_M4_GENERAL',
+                      label: 'ม.4 · รอบทั่วไป',
+                      desc: 'เปิดรับสมัครชั้น ม.4 รอบทั่วไป (เลือกแผนการเรียน 4 อันดับ)',
+                    },
+                  ] as Array<{ key: keyof SystemConfigFlags; label: string; desc: string }>
+                ).map(({ key, label, desc }) => {
+                  const masterOpen = configFlags.IS_OPEN_STEP1;
+                  const active = configFlags[key];
+                  const effectiveOpen = masterOpen && active;
+                  return (
+                    <div
+                      key={key}
+                      className={`rounded-lg border p-3 flex items-start justify-between gap-3 transition-colors ${
+                        !masterOpen
+                          ? 'bg-slate-100/80 border-slate-200 opacity-65'
+                          : active
+                          ? 'bg-white border-emerald-200'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900">{label}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                          {desc}
+                        </p>
+                        <p
+                          className={`text-[11px] font-medium mt-1.5 ${
+                            effectiveOpen ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {!masterOpen
+                            ? 'ปิดตามสวิตช์หลักขั้นที่ 1'
+                            : active
+                            ? 'เปิดรับสมัคร'
+                            : 'ปิดรับสมัคร'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={effectiveOpen}
+                        aria-label={`เปิดหรือปิด ${label}`}
+                        disabled={!masterOpen}
+                        onClick={() => toggleConfigFlag(key)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] disabled:cursor-not-allowed mt-0.5 ${
+                          effectiveOpen ? 'bg-emerald-600' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                            effectiveOpen ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ขั้นที่ 2, ขั้นที่ 3, ประกาศผล */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {(
+                [
+                  {
+                    key: 'IS_OPEN_STEP2',
+                    label: 'ขั้นที่ 2 · ข้อมูลมอบตัว',
+                    desc: 'เปิดให้ผู้ผ่านคัดเลือกกรอกประวัติ DMC และข้อมูลผู้ปกครอง',
+                  },
+                  {
+                    key: 'IS_OPEN_STEP3',
+                    label: 'ขั้นที่ 3 · ส่งเอกสารมอบตัว',
+                    desc: 'เปิดให้อัปโหลด ปพ.1 สำเร็จการศึกษา และสำเนาทะเบียนบ้าน',
+                  },
+                  {
+                    key: 'IS_OPEN_RESULT',
+                    label: 'ประกาศผลการคัดเลือก',
+                    desc: 'เปิดแสดงผลคัดเลือก แผนการเรียน และห้องเรียนในหน้าตรวจสถานะ',
+                  },
+                ] as Array<{ key: keyof SystemConfigFlags; label: string; desc: string }>
+              ).map(({ key, label, desc }) => {
+                const active = configFlags[key];
+                return (
+                  <div
+                    key={key}
+                    className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 transition-colors ${
+                      active ? 'bg-white border-emerald-200' : 'bg-slate-50/70 border-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900">{label}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">{desc}</p>
+                      <p
+                        className={`text-[11px] font-medium mt-1.5 ${
+                          active ? 'text-emerald-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={active}
+                      aria-label={`เปิดหรือปิด ${label}`}
+                      onClick={() => toggleConfigFlag(key)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] mt-0.5 ${
+                        active ? 'bg-emerald-600' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                          active ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}

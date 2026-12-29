@@ -181,6 +181,12 @@ export const Step1FormTab: React.FC = () => {
   const [consentPDPA, setConsentPDPA] = useState(false);
   const [showRankValidation, setShowRankValidation] = useState(false);
 
+  const isM1Open = configFlags.IS_OPEN_STEP1 && configFlags.IS_OPEN_STEP1_M1;
+  const isM4QuotaOpen = configFlags.IS_OPEN_STEP1 && configFlags.IS_OPEN_STEP1_M4_QUOTA;
+  const isM4GeneralOpen = configFlags.IS_OPEN_STEP1 && configFlags.IS_OPEN_STEP1_M4_GENERAL;
+  const isM4Open = isM4QuotaOpen || isM4GeneralOpen;
+  const isAnyStep1RoundOpen = isM1Open || isM4Open;
+
   const isQuotaM4 = isM4Quota(level, m4ApplyType);
   const isGeneralM4 = isM4General(level, m4ApplyType);
   const filledTrackCount = rankedTracks.filter((t) => t.trim().length > 0).length;
@@ -198,6 +204,33 @@ export const Step1FormTab: React.FC = () => {
   const [submittedRecord, setSubmittedRecord] = useState<StudentRecord | null>(null);
   const [isRevisionMode, setIsRevisionMode] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  useEffect(() => {
+    if (isRevisionMode || !isAnyStep1RoundOpen) return;
+    if (level === 'ม.1' && !isM1Open && isM4Open) {
+      setLevel('ม.4');
+      setM4ApplyType(isM4QuotaOpen ? 'โควตา' : 'รอบทั่วไป');
+      setRankedTracks(['', '', '', '']);
+    } else if (level === 'ม.4' && !isM4Open && isM1Open) {
+      setLevel('ม.1');
+      setRankedTracks(['', '', '', '']);
+    } else if (level === 'ม.4' && m4ApplyType === 'โควตา' && !isM4QuotaOpen && isM4GeneralOpen) {
+      setM4ApplyType('รอบทั่วไป');
+      setRankedTracks(['', '', '', '']);
+    } else if (level === 'ม.4' && m4ApplyType === 'รอบทั่วไป' && !isM4GeneralOpen && isM4QuotaOpen) {
+      setM4ApplyType('โควตา');
+      setRankedTracks(['', '', '', '']);
+    }
+  }, [
+    isRevisionMode,
+    isAnyStep1RoundOpen,
+    isM1Open,
+    isM4Open,
+    isM4QuotaOpen,
+    isM4GeneralOpen,
+    level,
+    m4ApplyType,
+  ]);
 
   // Slip lookup states ("พิมพ์ใบยืนยันการสมัคร" menu)
   const [slipLookupId, setSlipLookupId] = useState('');
@@ -376,18 +409,22 @@ export const Step1FormTab: React.FC = () => {
   }, [prefillNationalId]);
 
   const handleLevelChange = (nextLevel: LevelOption) => {
+    if (nextLevel === 'ม.1' && !isM1Open) return;
+    if (nextLevel === 'ม.4' && !isM4Open) return;
     setLevel(nextLevel);
     setErrorMsg(null);
     setShowRankValidation(false);
     if (nextLevel === 'ม.1') {
       setRankedTracks(['', '', '', '']);
     } else {
-      setM4ApplyType(APPLY_TYPES_M4[0]);
+      setM4ApplyType(isM4QuotaOpen ? APPLY_TYPES_M4[0] : APPLY_TYPES_M4[1]);
       setRankedTracks(['', '', '', '']);
     }
   };
 
   const handleM4ApplyTypeChange = (nextType: string) => {
+    if (nextType === 'โควตา' && !isM4QuotaOpen) return;
+    if (nextType === 'รอบทั่วไป' && !isM4GeneralOpen) return;
     setM4ApplyType(nextType);
     setErrorMsg(null);
     setShowRankValidation(false);
@@ -615,6 +652,19 @@ export const Step1FormTab: React.FC = () => {
     const resolvedApplyType =
       level === 'ม.1' ? `รอบทั่วไป (${m1ServiceArea})` : m4ApplyType;
     const resolvedTrackChoice = isGeneralM4 ? rankedTracks[0] : NO_TRACK_LABEL;
+
+    if (level === 'ม.1' && !isM1Open) {
+      setErrorMsg('ขณะนี้ระบบปิดรับสมัครชั้น ม.1 รอบทั่วไปแล้ว');
+      return;
+    }
+    if (level === 'ม.4' && isQuotaM4 && !isM4QuotaOpen) {
+      setErrorMsg('ขณะนี้ระบบปิดรับสมัครชั้น ม.4 รอบโควตาแล้ว');
+      return;
+    }
+    if (level === 'ม.4' && isGeneralM4 && !isM4GeneralOpen) {
+      setErrorMsg('ขณะนี้ระบบปิดรับสมัครชั้น ม.4 รอบทั่วไปแล้ว');
+      return;
+    }
 
     setSubmitting(true);
     const res = await submitStep1({
@@ -1111,8 +1161,8 @@ export const Step1FormTab: React.FC = () => {
     );
   }
 
-  // Closed state when IS_OPEN_STEP1 = false
-  if (!configFlags.IS_OPEN_STEP1) {
+  // Closed state when IS_OPEN_STEP1 = false or all rounds are closed
+  if (!configFlags.IS_OPEN_STEP1 || !isAnyStep1RoundOpen) {
     return (
       <div className="space-y-4 animate-soft-enter">
         <div className="flex justify-end">{modeSwitcher}</div>
@@ -1770,20 +1820,28 @@ export const Step1FormTab: React.FC = () => {
                 ระดับชั้น
               </label>
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-11">
-                {(['ม.1', 'ม.4'] as LevelOption[]).map((lv) => (
-                  <button
-                    key={lv}
-                    type="button"
-                    onClick={() => handleLevelChange(lv)}
-                    className={`rounded-md text-sm font-medium transition-colors ${
-                      level === lv
-                        ? 'bg-white text-[#4B236E] shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {lv}
-                  </button>
-                ))}
+                {(['ม.1', 'ม.4'] as LevelOption[]).map((lv) => {
+                  const lvOpen = lv === 'ม.1' ? isM1Open : isM4Open;
+                  return (
+                    <button
+                      key={lv}
+                      type="button"
+                      disabled={!lvOpen}
+                      onClick={() => handleLevelChange(lv)}
+                      title={!lvOpen ? `ปิดรับสมัครระดับชั้น ${lv} แล้ว` : undefined}
+                      className={`rounded-md text-sm font-medium transition-colors ${
+                        level === lv
+                          ? 'bg-white text-[#4B236E] shadow-sm'
+                          : lvOpen
+                          ? 'text-slate-600 hover:text-slate-900'
+                          : 'text-slate-400 cursor-not-allowed opacity-60'
+                      }`}
+                    >
+                      {lv}
+                      {!lvOpen ? ' (ปิด)' : ''}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1805,20 +1863,26 @@ export const Step1FormTab: React.FC = () => {
                 >
                   {APPLY_TYPES_M4.map((opt) => {
                     const active = m4ApplyType === opt;
+                    const roundOpen = opt === 'โควตา' ? isM4QuotaOpen : isM4GeneralOpen;
                     return (
                       <button
                         key={opt}
                         type="button"
                         role="radio"
                         aria-checked={active}
+                        disabled={!roundOpen}
+                        title={!roundOpen ? `ปิดรับสมัคร ม.4 ${opt} แล้ว` : undefined}
                         onClick={() => handleM4ApplyTypeChange(opt)}
                         className={`rounded-md text-sm font-medium transition-colors ${
                           active
                             ? 'bg-white text-[#4B236E] shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
+                            : roundOpen
+                            ? 'text-slate-600 hover:text-slate-900'
+                            : 'text-slate-400 cursor-not-allowed opacity-60'
                         }`}
                       >
                         {opt}
+                        {!roundOpen ? ' (ปิด)' : ''}
                       </button>
                     );
                   })}

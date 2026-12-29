@@ -25,6 +25,9 @@ export type StudentTab = 'status' | 'step1' | 'step2' | 'step3';
 
 export interface SystemConfigFlags {
   IS_OPEN_STEP1: boolean;
+  IS_OPEN_STEP1_M1: boolean;
+  IS_OPEN_STEP1_M4_QUOTA: boolean;
+  IS_OPEN_STEP1_M4_GENERAL: boolean;
   IS_OPEN_STEP2: boolean;
   IS_OPEN_STEP3: boolean;
   IS_OPEN_RESULT: boolean;
@@ -117,10 +120,12 @@ export interface StudentRecord {
   PorPor1FullURL: string;
   HouseRegURL: string;
   IDCardURL: string;
+  GuardianHouseRegURL?: string;
   OtherDocURL: string;
   PorPor1FullMeta?: UploadedFileMeta;
   HouseRegMeta?: UploadedFileMeta;
   IDCardMeta?: UploadedFileMeta;
+  GuardianHouseRegMeta?: UploadedFileMeta;
   OtherDocMeta?: UploadedFileMeta;
   SubmittedAt_S3: string;
   Status_S3: StepStatus;

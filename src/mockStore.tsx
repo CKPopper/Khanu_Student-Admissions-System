@@ -109,6 +109,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       PorPor1FullURL: '',
       HouseRegURL: '',
       IDCardURL: '',
+      GuardianHouseRegURL: '',
       OtherDocURL: '',
       SubmittedAt_S3: '',
       Status_S3: 'ยังไม่ได้ดำเนินการ',
@@ -180,6 +181,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       PorPor1FullURL: '',
       HouseRegURL: '',
       IDCardURL: '',
+      GuardianHouseRegURL: '',
       OtherDocURL: '',
       SubmittedAt_S3: '',
       Status_S3: 'ยังไม่ได้ดำเนินการ',
@@ -248,6 +250,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       PorPor1FullURL: '',
       HouseRegURL: '',
       IDCardURL: '',
+      GuardianHouseRegURL: '',
       OtherDocURL: '',
       SubmittedAt_S3: '',
       Status_S3: 'ยังไม่ได้ดำเนินการ',
@@ -366,6 +369,7 @@ export interface SubmitStep3Payload {
   PorPor1FullMeta?: UploadedFileMeta;
   HouseRegMeta?: UploadedFileMeta;
   IDCardMeta?: UploadedFileMeta;
+  GuardianHouseRegMeta?: UploadedFileMeta;
   OtherDocMeta?: UploadedFileMeta;
 }
 
@@ -430,6 +434,9 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [dobFailMap, setDobFailMap] = useState<Record<string, { count: number; lockedUntil: number }>>({});
   const [configFlags, setConfigFlags] = useState<SystemConfigFlags>({
     IS_OPEN_STEP1: true,
+    IS_OPEN_STEP1_M1: true,
+    IS_OPEN_STEP1_M4_QUOTA: true,
+    IS_OPEN_STEP1_M4_GENERAL: true,
     IS_OPEN_STEP2: true,
     IS_OPEN_STEP3: true,
     IS_OPEN_RESULT: true,
@@ -485,7 +492,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         const res = await gasPost<ApiResult<SystemConfigFlags>>('getConfig');
         if (!cancelled && res.ok && res.data) {
-          setConfigFlags(res.data);
+          setConfigFlags((prev) => ({ ...prev, ...res.data }));
         }
       } catch {
         // Keep defaults if offline during boot
@@ -510,7 +517,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         )
           .then((res) => {
             if (res.ok && res.data) {
-              setConfigFlags(res.data);
+              setConfigFlags((prev) => ({ ...prev, ...res.data }));
             } else {
               setConfigFlags((prev) => ({ ...prev, [key]: prevVal }));
             }
@@ -540,6 +547,9 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setAdminLogs(createInitialAdminLogs());
     setConfigFlags({
       IS_OPEN_STEP1: true,
+      IS_OPEN_STEP1_M1: true,
+      IS_OPEN_STEP1_M4_QUOTA: true,
+      IS_OPEN_STEP1_M4_GENERAL: true,
       IS_OPEN_STEP2: true,
       IS_OPEN_STEP3: true,
       IS_OPEN_RESULT: true,
@@ -798,6 +808,27 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           message: 'ขณะนี้ระบบปิดรับสมัครในขั้นตอนที่ 1 แล้ว',
         };
       }
+      if (payload.Level === 'ม.1' && !configFlags.IS_OPEN_STEP1_M1) {
+        return {
+          ok: false,
+          error: 'STEP_CLOSED',
+          message: 'ขณะนี้ระบบปิดรับสมัครชั้น ม.1 รอบทั่วไปแล้ว',
+        };
+      }
+      if (payload.Level === 'ม.4' && payload.ApplyType === 'โควตา' && !configFlags.IS_OPEN_STEP1_M4_QUOTA) {
+        return {
+          ok: false,
+          error: 'STEP_CLOSED',
+          message: 'ขณะนี้ระบบปิดรับสมัครชั้น ม.4 รอบโควตาแล้ว',
+        };
+      }
+      if (payload.Level === 'ม.4' && payload.ApplyType === 'รอบทั่วไป' && !configFlags.IS_OPEN_STEP1_M4_GENERAL) {
+        return {
+          ok: false,
+          error: 'STEP_CLOSED',
+          message: 'ขณะนี้ระบบปิดรับสมัครชั้น ม.4 รอบทั่วไปแล้ว',
+        };
+      }
       const cleanId = sanitizePersonID(payload.NationalID, 13);
       if (!isValidThaiIDForApp(cleanId)) {
         return {
@@ -995,6 +1026,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           PorPor1FullURL: '',
           HouseRegURL: '',
           IDCardURL: '',
+          GuardianHouseRegURL: '',
           OtherDocURL: '',
           SubmittedAt_S3: '',
           Status_S3: 'ยังไม่ได้ดำเนินการ',
@@ -1011,7 +1043,13 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       return { ok: true, data: savedRecord };
     },
-    [students, configFlags.IS_OPEN_STEP1]
+    [
+      students,
+      configFlags.IS_OPEN_STEP1,
+      configFlags.IS_OPEN_STEP1_M1,
+      configFlags.IS_OPEN_STEP1_M4_QUOTA,
+      configFlags.IS_OPEN_STEP1_M4_GENERAL,
+    ]
   );
 
   // Action: submitStep2
@@ -1189,10 +1227,14 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         PorPor1FullURL: payload.PorPor1FullMeta ? payload.PorPor1FullMeta.dataUrl : existing.PorPor1FullURL,
         HouseRegURL: payload.HouseRegMeta ? payload.HouseRegMeta.dataUrl : existing.HouseRegURL,
         IDCardURL: payload.IDCardMeta ? payload.IDCardMeta.dataUrl : existing.IDCardURL,
+        GuardianHouseRegURL: payload.GuardianHouseRegMeta
+          ? payload.GuardianHouseRegMeta.dataUrl
+          : existing.GuardianHouseRegURL || '',
         OtherDocURL: payload.OtherDocMeta ? payload.OtherDocMeta.dataUrl : existing.OtherDocURL,
         PorPor1FullMeta: payload.PorPor1FullMeta ?? existing.PorPor1FullMeta,
         HouseRegMeta: payload.HouseRegMeta ?? existing.HouseRegMeta,
         IDCardMeta: payload.IDCardMeta ?? existing.IDCardMeta,
+        GuardianHouseRegMeta: payload.GuardianHouseRegMeta ?? existing.GuardianHouseRegMeta,
         OtherDocMeta: payload.OtherDocMeta ?? existing.OtherDocMeta,
         SubmittedAt_S3: ts,
         Status_S3: 'รอตรวจสอบ',

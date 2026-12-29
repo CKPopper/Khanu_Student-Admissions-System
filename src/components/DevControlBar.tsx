@@ -10,7 +10,10 @@ import { useMockStore } from '../mockStore';
 import { SystemConfigFlags, USE_MOCK_DATA } from '../types';
 
 const FLAG_LABELS: Array<{ key: keyof SystemConfigFlags; label: string; desc: string }> = [
-  { key: 'IS_OPEN_STEP1', label: 'IS_OPEN_STEP1', desc: 'เปิดรับสมัครขั้นที่ 1' },
+  { key: 'IS_OPEN_STEP1', label: 'IS_OPEN_STEP1', desc: 'เปิดรับสมัครขั้นที่ 1 (หลัก)' },
+  { key: 'IS_OPEN_STEP1_M1', label: 'IS_OPEN_STEP1_M1', desc: 'ม.1 รอบทั่วไป' },
+  { key: 'IS_OPEN_STEP1_M4_QUOTA', label: 'IS_OPEN_STEP1_M4_QUOTA', desc: 'ม.4 รอบโควตา' },
+  { key: 'IS_OPEN_STEP1_M4_GENERAL', label: 'IS_OPEN_STEP1_M4_GENERAL', desc: 'ม.4 รอบทั่วไป' },
   { key: 'IS_OPEN_STEP2', label: 'IS_OPEN_STEP2', desc: 'เปิดบันทึกข้อมูลมอบตัวขั้นที่ 2' },
   { key: 'IS_OPEN_STEP3', label: 'IS_OPEN_STEP3', desc: 'เปิดส่งเอกสารเพิ่มเติมขั้นที่ 3' },
   { key: 'IS_OPEN_RESULT', label: 'IS_OPEN_RESULT', desc: 'เปิดประกาศผลการคัดเลือก' },
