@@ -1268,7 +1268,7 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เบอร์นักเรียน <span className="text-rose-600">*</span>
+                เบอร์โทรนักเรียน <span className="text-rose-600">*</span>
               </label>
               <input
                 type="tel"
