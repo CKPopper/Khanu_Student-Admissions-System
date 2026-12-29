@@ -44,12 +44,22 @@ export const StatusCheckTab: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [result, setResult] = useState<StatusCheckResponse | null>(null);
+  const [cooldownSec, setCooldownSec] = useState(0);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = window.setTimeout(() => {
+      setCooldownSec((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldownSec]);
 
   const runCheck = async (targetId: string) => {
+    if (loading || cooldownSec > 0) return;
     const clean = sanitizePersonID(targetId, 13);
     if (clean.length !== 13) {
       setErrorCode('INVALID_ID');
-      setErrorMsg('กรุณากรอกเลขประจำตัวประชาชน / รหัส G-Code / 00 ให้ครบ 13 ตัวอักษร');
+      setErrorMsg('กรุณากรอกเลขประจำตัวประชาชน / รหัส G-Code / ผู้ไม่มีสัญชาติ 00+11หลัก ให้ครบ 13 ตัวอักษร');
       setResult(null);
       return;
     }
@@ -59,6 +69,7 @@ export const StatusCheckTab: React.FC = () => {
     setErrorCode(null);
     const res = await checkStatus(clean);
     setLoading(false);
+    setCooldownSec(4);
 
     if (!res.ok || !res.data) {
       setResult(null);
@@ -144,7 +155,7 @@ export const StatusCheckTab: React.FC = () => {
             ตรวจสอบสถานะการสมัครและผลการคัดเลือก
           </h1>
           <p className="mt-2 text-sm sm:text-base text-white/90 max-w-xl leading-relaxed">
-            กรอกเลขประจำตัวประชาชน 13 หลัก เพื่อติดตามการตรวจสอบเอกสาร ประกาศผลคัดเลือก และเข้าสู่ขั้นตอนการมอบตัวออนไลน์
+            กรอกเลขประจำตัวประชาชน 13 หลัก เพื่อติดตามการตรวจสอบเอกสาร ประกาศผลคัดเลือก และกรอกข้อมูลมอบตัว
           </p>
         </div>
       </section>
@@ -175,7 +186,7 @@ export const StatusCheckTab: React.FC = () => {
             </div>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || cooldownSec > 0}
               className="h-12 px-6 rounded-xl bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-400 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
             >
               {loading ? (
@@ -183,6 +194,8 @@ export const StatusCheckTab: React.FC = () => {
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>กำลังตรวจสอบ...</span>
                 </>
+              ) : cooldownSec > 0 ? (
+                <span>รออีก {cooldownSec} วินาที</span>
               ) : (
                 <>
                   <Search className="w-4 h-4" />

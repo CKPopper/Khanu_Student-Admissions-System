@@ -53,6 +53,7 @@ import {
   normalizeBirthDateToBE,
   sanitizeDigits,
   sanitizePersonID,
+  validateTotalUploadSize,
 } from '../../utils';
 import { downloadSlipAsPdf } from '../../utils/confirmationPdf';
 import { SchoolEmblem } from '../SchoolImages';
@@ -603,6 +604,13 @@ export const Step1FormTab: React.FC = () => {
       setErrorMsg('กรุณาทำเครื่องหมายยินยอมนโยบายคุ้มครองข้อมูลส่วนบุคคลก่อนส่งใบสมัคร');
       return;
     }
+    if (!isQuotaM4) {
+      const sizeCheck = validateTotalUploadSize([photoMeta, docMeta, specialDocMeta], 7);
+      if (!sizeCheck.ok) {
+        setErrorMsg(sizeCheck.message || 'ขนาดไฟล์รวมกันเกิน 7 MB กรุณาลดขนาดไฟล์ก่อนส่ง');
+        return;
+      }
+    }
 
     const resolvedApplyType =
       level === 'ม.1' ? `รอบทั่วไป (${m1ServiceArea})` : m4ApplyType;
@@ -1132,7 +1140,7 @@ export const Step1FormTab: React.FC = () => {
         <div>
           <p className="text-xs font-medium text-[#7C4BA6] mb-1">ขั้นที่ 1 จาก 3</p>
           <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-            รับสมัครและแนบเอกสารเบื้องต้น
+            รับสมัคร และแนบเอกสาร
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             กรอกข้อมูลส่วนตัว ที่อยู่ตามทะเบียนบ้าน และอัปโหลดเอกสารประกอบการสมัครให้ครบถ้วน
@@ -2158,7 +2166,7 @@ export const Step1FormTab: React.FC = () => {
               <p className="text-xs text-slate-500 mt-0.5">
                 {isQuotaM4
                   ? 'ปิดการใช้งานชั่วคราวสำหรับผู้สมัครระดับชั้น ม.4 ประเภทโควตา'
-                  : 'รองรับไฟล์รูปภาพและเอกสาร PDF (ขนาดไม่เกิน 4 เมกะไบต์ต่อไฟล์ ระบบจะย่อขนาดรูปภาพให้อัตโนมัติ)'}
+                  : 'แนะนำถ่ายรูปจากมือถือ (ย่ออัตโนมัติ) หรือ PDF ไม่เกิน 2 MB/ไฟล์ (รวมไม่เกิน 7 MB)'}
               </p>
             </div>
             {isQuotaM4 && (

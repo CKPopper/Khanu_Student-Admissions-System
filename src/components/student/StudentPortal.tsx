@@ -21,7 +21,7 @@ const TABS: Array<{
   icon: React.FC<{ className?: string }>;
 }> = [
   { id: 'status', shortLabel: 'ตรวจสถานะ', desktopLabel: 'ตรวจสอบสถานะ', icon: Search },
-  { id: 'step1', shortLabel: 'ขั้นที่ 1', desktopLabel: '1. รับสมัครเบื้องต้น', icon: FilePlus2 },
+  { id: 'step1', shortLabel: 'ขั้นที่ 1', desktopLabel: '1. รับสมัคร', icon: FilePlus2 },
   { id: 'step2', shortLabel: 'ขั้นที่ 2', desktopLabel: '2. ข้อมูลมอบตัว', icon: ClipboardCheck },
   { id: 'step3', shortLabel: 'ขั้นที่ 3', desktopLabel: '3. ส่งเอกสารเพิ่ม', icon: FolderUp },
 ];

@@ -385,6 +385,18 @@ function handleCheckStatus_(payload) {
     };
   }
 
+  var cfg = getConfigFlags_();
+  var cache = CacheService.getScriptCache();
+  var cacheKey = 'chk_v1_' + id + '_' + (cfg.IS_OPEN_RESULT ? '1' : '0');
+  var cached = cache.get(cacheKey);
+  if (cached) {
+    try {
+      return { ok: true, data: JSON.parse(cached) };
+    } catch (e) {
+      // หากแคชเสียหายให้ดึงข้อมูลใหม่จากชีต
+    }
+  }
+
   var record = findStudentById_(id);
   if (!record) {
     return {
@@ -394,7 +406,6 @@ function handleCheckStatus_(payload) {
     };
   }
 
-  var cfg = getConfigFlags_();
   var out = {
     NationalID: record.NationalID,
     ApplicationNo: record.ApplicationNo,
@@ -425,7 +436,35 @@ function handleCheckStatus_(payload) {
     out.ConfirmDeadline = record.ConfirmDeadline || '';
   }
 
+  // แคชเฉพาะข้อมูลที่ปิดบังชื่อแบบ PDPA แล้วเท่านั้น (30 วินาที)
+  cache.put(cacheKey, JSON.stringify(out), 30);
+
   return { ok: true, data: out };
+}
+
+function invalidateStatusCache_(nationalId) {
+  var id = sanitizePersonId_(nationalId || '', 13);
+  if (!id) return;
+  CacheService.getScriptCache().removeAll([
+    'chk_v1_' + id + '_0',
+    'chk_v1_' + id + '_1',
+  ]);
+}
+
+function invalidateStatusCacheBatch_(ids) {
+  if (!ids || ids.length === 0) return;
+  var cache = CacheService.getScriptCache();
+  var keys = [];
+  var seen = {};
+  for (var i = 0; i < ids.length; i++) {
+    var id = sanitizePersonId_(ids[i] || '', 13);
+    if (!id || seen[id]) continue;
+    seen[id] = true;
+    keys.push('chk_v1_' + id + '_0', 'chk_v1_' + id + '_1');
+  }
+  for (var k = 0; k < keys.length; k += 100) {
+    cache.removeAll(keys.slice(k, k + 100));
+  }
 }
 
 function handleSubmitStep1_(payload) {
@@ -510,6 +549,7 @@ function handleSubmitStep1_(payload) {
   var specialUrl = '';
   if (!isQuotaM4) {
     try {
+      validateTotalUploadSize_([payload.PhotoMeta, payload.DocMeta, payload.SpecialDocMeta], 7);
       photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
       docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
       specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
@@ -575,6 +615,7 @@ function handleSubmitStep1_(payload) {
         UpdatedAt: now,
       });
       writeObjectToRow_(sheet, STUDENT_HEADERS, existingRow, updated);
+      invalidateStatusCache_(id);
       SpreadsheetApp.flush();
       return { ok: true, data: normalizeStudentOut_(updated) };
     }
@@ -624,6 +665,7 @@ function handleSubmitStep1_(payload) {
       UpdatedAt: now,
     };
     appendObjectAsRow_(sheet, STUDENT_HEADERS, newObj);
+    invalidateStatusCache_(id);
     SpreadsheetApp.flush();
     return { ok: true, data: normalizeStudentOut_(newObj) };
   } finally {
@@ -802,6 +844,7 @@ function handleSubmitStep2_(payload) {
       UpdatedAt: now,
     });
     writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, updated);
+    invalidateStatusCache_(id);
     SpreadsheetApp.flush();
     return { ok: true, data: normalizeStudentOut_(updated) };
   } finally {
@@ -846,6 +889,12 @@ function handleSubmitStep3_(payload) {
   var idCardUrl = '';
   var otherUrl = '';
   try {
+    validateTotalUploadSize_([
+      payload.PorPor1FullMeta,
+      payload.HouseRegMeta,
+      payload.IDCardMeta,
+      payload.OtherDocMeta,
+    ], 7);
     pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta);
     houseUrl = maybeUploadFile_(id, 'HouseReg', payload.HouseRegMeta);
     idCardUrl = maybeUploadFile_(id, 'IDCard', payload.IDCardMeta);
@@ -896,6 +945,7 @@ function handleSubmitStep3_(payload) {
       UpdatedAt: now,
     });
     writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, updated);
+    invalidateStatusCache_(id);
     SpreadsheetApp.flush();
     return { ok: true, data: normalizeStudentOut_(updated) };
   } finally {
@@ -1034,6 +1084,7 @@ function handleAdminUpdateStudent_(token, payload) {
 
     current.UpdatedAt = new Date().toISOString();
     writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, current);
+    invalidateStatusCache_(id);
 
     if (changes.length > 0) {
       appendLog_(user, 'adminUpdateStudent', id, changes.join(', '));
@@ -1052,6 +1103,10 @@ function handleAdminImportResults_(token, payload) {
   var user = guard.session.username;
 
   var rows = Array.isArray(payload.rows) ? payload.rows : [];
+  if (rows.length === 0) {
+    return { ok: true, data: { updatedCount: 0, skippedCount: 0 } };
+  }
+
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) {
     return { ok: false, error: 'SERVER_BUSY', message: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' };
@@ -1059,38 +1114,87 @@ function handleAdminImportResults_(token, payload) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_NAMES.STUDENTS, STUDENT_HEADERS);
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) {
+      return { ok: true, data: { updatedCount: 0, skippedCount: rows.length } };
+    }
+
+    var numRows = lastRow - 1;
+    var idColIdx = STUDENT_HEADERS.indexOf('NationalID');
+    var resultCols = [
+      STUDENT_HEADERS.indexOf('AdmissionResult'),
+      STUDENT_HEADERS.indexOf('AssignedTrack'),
+      STUDENT_HEADERS.indexOf('AssignedRoom'),
+      STUDENT_HEADERS.indexOf('ReserveRank'),
+      STUDENT_HEADERS.indexOf('ConfirmDeadline'),
+      STUDENT_HEADERS.indexOf('UpdatedAt'),
+    ];
+    var minCol = resultCols[0];
+    var isContiguous = resultCols.every(function (colIdx, i) {
+      return colIdx >= 0 && colIdx === minCol + i;
+    });
+
+    // อ่านคอลัมน์ NationalID ครั้งเดียวเพื่อทำ Map ค้นหาแบบ O(1)
+    var idVals = sheet.getRange(2, idColIdx + 1, numRows, 1).getValues();
+    var idToRowOffset = {};
+    for (var i = 0; i < numRows; i++) {
+      var normalizedSheetId = sanitizePersonId_(idVals[i][0], 13);
+      if (normalizedSheetId && idToRowOffset[normalizedSheetId] === undefined) {
+        idToRowOffset[normalizedSheetId] = i;
+      }
+    }
+
+    // อ่านเฉพาะกลุ่มคอลัมน์ผลคัดเลือกครั้งเดียว (ไม่แตะต้องคอลัมน์ข้อมูลอื่นของนักเรียน)
+    var targetRange = isContiguous
+      ? sheet.getRange(2, minCol + 1, numRows, resultCols.length)
+      : sheet.getRange(2, 1, numRows, STUDENT_HEADERS.length);
+    var dataMatrix = targetRange.getValues();
+
     var now = new Date().toISOString();
     var updatedCount = 0;
     var updatedIds = [];
 
-    rows.forEach(function (r) {
-      var id = sanitizeDigits_(r.NationalID || '', 13);
-      var res = str_(r.AdmissionResult);
-      if (!isValidThaiId_(id) || VALID_ADMISSION_RESULTS.indexOf(res) === -1) return;
-      var rowIdx = findRowIndexById_(sheet, id);
-      if (rowIdx < 0) return;
+    for (var j = 0; j < rows.length; j++) {
+      var r = rows[j];
+      var id = sanitizePersonId_(r && r.NationalID ? r.NationalID : '', 13);
+      var res = str_(r && r.AdmissionResult ? r.AdmissionResult : '');
+      if (!isValidThaiId_(id) || VALID_ADMISSION_RESULTS.indexOf(res) === -1) continue;
+      var offset = idToRowOffset[id];
+      if (offset === undefined) continue;
 
-      var current = rowToObject_(sheet, STUDENT_HEADERS, rowIdx);
-      current.AdmissionResult = res;
-      current.AssignedTrack = str_(r.AssignedTrack);
-      current.AssignedRoom = str_(r.AssignedRoom);
-      current.ReserveRank = str_(r.ReserveRank);
-      current.ConfirmDeadline = str_(r.ConfirmDeadline);
-      current.UpdatedAt = now;
-      writeObjectToRow_(sheet, STUDENT_HEADERS, rowIdx, current);
+      if (isContiguous) {
+        dataMatrix[offset][0] = res;
+        dataMatrix[offset][1] = str_(r.AssignedTrack);
+        dataMatrix[offset][2] = str_(r.AssignedRoom);
+        dataMatrix[offset][3] = str_(r.ReserveRank);
+        dataMatrix[offset][4] = str_(r.ConfirmDeadline);
+        dataMatrix[offset][5] = now;
+      } else {
+        dataMatrix[offset][resultCols[0]] = res;
+        dataMatrix[offset][resultCols[1]] = str_(r.AssignedTrack);
+        dataMatrix[offset][resultCols[2]] = str_(r.AssignedRoom);
+        dataMatrix[offset][resultCols[3]] = str_(r.ReserveRank);
+        dataMatrix[offset][resultCols[4]] = str_(r.ConfirmDeadline);
+        dataMatrix[offset][resultCols[5]] = now;
+      }
       updatedCount++;
       updatedIds.push(id);
-    });
+    }
 
     if (updatedCount > 0) {
+      targetRange.setValues(dataMatrix);
+      invalidateStatusCacheBatch_(updatedIds);
+      var logIds = updatedIds.length > 100
+        ? updatedIds.slice(0, 100).join(', ') + ' ... (+' + (updatedIds.length - 100) + ')'
+        : updatedIds.join(', ');
       appendLog_(
         user,
         'adminImportResults',
-        updatedIds.join(', '),
+        logIds,
         'นำเข้าผลการคัดเลือกจำนวน ' + updatedCount + ' รายการ'
       );
+      SpreadsheetApp.flush();
     }
-    SpreadsheetApp.flush();
 
     return {
       ok: true,
@@ -1452,6 +1556,29 @@ function getOrCreateRootFolderId_() {
   return folder.getId();
 }
 
+function estimateDataUrlBytes_(dataUrl) {
+  var parts = String(dataUrl || '').split(',');
+  if (parts.length !== 2) return 0;
+  return Math.round((parts[1].length * 3) / 4);
+}
+
+function validateTotalUploadSize_(metas, maxTotalMB) {
+  var limitMB = maxTotalMB || 7;
+  var maxBytes = limitMB * 1024 * 1024;
+  var totalBytes = 0;
+  if (!Array.isArray(metas)) return;
+  for (var i = 0; i < metas.length; i++) {
+    var meta = metas[i];
+    if (meta && meta.dataUrl && String(meta.dataUrl).indexOf('data:') === 0) {
+      totalBytes += estimateDataUrlBytes_(meta.dataUrl);
+    }
+  }
+  if (totalBytes > maxBytes) {
+    var totalMB = (totalBytes / (1024 * 1024)).toFixed(2);
+    throw new Error('ขนาดไฟล์รวมกัน ' + totalMB + ' MB เกินเพดาน ' + limitMB + ' MB ต่อครั้ง กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
+  }
+}
+
 function maybeUploadFile_(nationalId, label, meta) {
   if (!meta || !meta.dataUrl || String(meta.dataUrl).indexOf('data:') !== 0) {
     return '';
@@ -1460,10 +1587,16 @@ function maybeUploadFile_(nationalId, label, meta) {
   if (parts.length !== 2) return '';
   var mimeMatch = parts[0].match(/data:([^;]+);base64/);
   var mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-  var ext = mimeType.indexOf('pdf') >= 0 ? '.pdf' : '.jpg';
+  var isPdf = mimeType.indexOf('pdf') >= 0;
+  var ext = isPdf ? '.pdf' : '.jpg';
   var bytes = Utilities.base64Decode(parts[1]);
-  if (bytes.length > 4.5 * 1024 * 1024) {
-    throw new Error('ไฟล์ ' + label + ' มีขนาดใหญ่เกิน 4 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด');
+  var maxBytes = isPdf ? 2 * 1024 * 1024 : 1 * 1024 * 1024;
+  if (bytes.length > maxBytes) {
+    throw new Error(
+      isPdf
+        ? 'ไฟล์ PDF ' + label + ' มีขนาดใหญ่เกิน 2 MB กรุณาลดขนาดไฟล์ก่อนอัปโหลด'
+        : 'ไฟล์รูปภาพ ' + label + ' มีขนาดใหญ่เกิน 1 MB กรุณาลดความละเอียดรูปภาพก่อนอัปโหลด'
+    );
   }
   var blob = Utilities.newBlob(bytes, mimeType, nationalId + '_' + label + '_' + Date.now() + ext);
 
@@ -1523,7 +1656,7 @@ function getExistingIdsMap_(sheet) {
   if (lastRow < 2) return map;
   var vals = sheet.getRange(2, idColIdx, lastRow - 1, 1).getValues();
   vals.forEach(function (r) {
-    var k = String(r[0]).replace(/\D/g, '');
+    var k = sanitizePersonId_(r[0], 13);
     if (k) map[k] = true;
   });
   return map;

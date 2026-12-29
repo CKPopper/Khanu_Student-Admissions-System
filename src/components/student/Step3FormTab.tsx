@@ -22,6 +22,7 @@ import {
   isValidThaiIDForApp,
   normalizeBirthDateToBE,
   sanitizePersonID,
+  validateTotalUploadSize,
 } from '../../utils';
 import { AdmissionResultBadge, StepStatusBadge } from '../StatusBadge';
 
@@ -173,6 +174,16 @@ export const Step3FormTab: React.FC = () => {
     if (!hasAnyNewFile && !hasAnyExistingFile) {
       setSubmitError('กรุณาอัปโหลดไฟล์เอกสารอย่างน้อย 1 รายการก่อนส่งข้อมูล');
       return;
+    }
+    if (hasAnyNewFile) {
+      const sizeCheck = validateTotalUploadSize(
+        [porPor1FullMeta, houseRegMeta, idCardMeta, otherDocMeta],
+        7
+      );
+      if (!sizeCheck.ok) {
+        setSubmitError(sizeCheck.message || 'ขนาดไฟล์รวมกันเกิน 7 MB กรุณาลดขนาดไฟล์ก่อนส่ง');
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -454,7 +465,11 @@ export const Step3FormTab: React.FC = () => {
             </div>
           )}
 
-          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <p className="text-xs text-slate-500">
+              แนะนำถ่ายรูปจากมือถือ (ย่ออัตโนมัติ) หรือ PDF ไม่เกิน 2 MB/ไฟล์ (รวมไม่เกิน 7 MB — ทยอยส่งทีละไฟล์ได้)
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Step3FileSlot
               title="1. ปพ.1 ฉบับสมบูรณ์"
               subtitle="สำเนาระเบียนแสดงผลการเรียนด้านหน้า-หลัง (เว้นว่างได้หากส่งแก้ไขเฉพาะไฟล์อื่น)"
@@ -495,6 +510,7 @@ export const Step3FormTab: React.FC = () => {
               onPick={(f) => void handlePickFile('other', f)}
               onClear={() => setOtherDocMeta(undefined)}
             />
+            </div>
           </section>
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">

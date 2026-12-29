@@ -46,7 +46,7 @@ const DISADVANTAGE_ITEMS = [
 ] as const;
 
 const HOUSING_OPTIONS = ['บ้านตนเอง', 'บ้านเช่า', 'หอพัก'] as const;
-const SLEEPING_OPTIONS = ['ที่พักผู้ปกครอง', 'ที่นายจ้าง', OTHER_OPTION] as const;
+const SLEEPING_OPTIONS = ['ที่พักผู้ปกครอง', 'ที่พักนายจ้าง', OTHER_OPTION] as const;
 const TRANSPORT_OPTIONS = [
   'พาหนะโดยสาร/รถรับส่ง',
   'ผู้ปกครองมาส่ง',
@@ -842,9 +842,6 @@ export const Step2FormTab: React.FC = () => {
     if (!draft.nickname.trim()) errs.push('กรุณากรอกชื่อเล่น (ข้อ 1)');
     if (!draft.firstNameEN.trim()) errs.push('กรุณากรอกชื่อจริงภาษาอังกฤษ (ข้อ 1)');
     if (!draft.lastNameEN.trim()) errs.push('กรุณากรอกนามสกุลภาษาอังกฤษ (ข้อ 1)');
-    if (!draft.studentPhone.trim() || draft.studentPhone.length < 9) {
-      errs.push('กรุณากรอกเบอร์โทรศัพท์นักเรียนให้ครบถ้วน (ข้อ 1)');
-    }
 
     if (!draft.birthPlaceName.trim()) errs.push('กรุณาระบุชื่อสถานที่เกิด (ข้อ 2.1)');
     if (!draft.birthProvince.trim() || !draft.birthDistrict.trim() || !draft.birthSubDistrict.trim()) {
@@ -1275,7 +1272,7 @@ export const Step2FormTab: React.FC = () => {
       GuardianPhone: guardianObj.phone,
       // Structured JSON fields
       Nickname: draft.nickname.trim(),
-      StudentPhone: draft.studentPhone.trim(),
+      StudentPhone: sanitizeDigits(unlockedStudent.Phone || draft.studentPhone || '', 10),
       BirthPlaceJSON: JSON.stringify(birthPlaceObj),
       HealthJSON: JSON.stringify(healthObj),
       DisadvantageJSON: JSON.stringify(disadvantageObj),
@@ -1592,7 +1589,7 @@ export const Step2FormTab: React.FC = () => {
                     1. ด้านข้อมูลผู้สมัคร
                   </h2>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
+                    <div className="md:col-span-2">
                       <label className={labelCls}>
                         ชื่อเล่น <span className="text-rose-600">*</span>
                       </label>
@@ -1602,22 +1599,6 @@ export const Step2FormTab: React.FC = () => {
                         onChange={(e) => updateDraft('nickname', e.target.value)}
                         placeholder="ตัวอย่าง: ก้อง"
                         className={inputCls}
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>
-                        เบอร์โทรนักเรียน <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={10}
-                        value={draft.studentPhone}
-                        onChange={(e) =>
-                          updateDraft('studentPhone', sanitizeDigits(e.target.value, 10))
-                        }
-                        placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0812345678"
-                        className={`${inputCls} font-mono tabular-nums`}
                       />
                     </div>
                     <div>

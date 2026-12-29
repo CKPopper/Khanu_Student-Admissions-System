@@ -289,21 +289,22 @@ export function parseResultsCSV(
 
   const rows: CsvResultRow[] = lines.slice(1).map((line, i) => {
     const cols = parseCsvLine(line);
-    const rawId = sanitizeDigits(cols[idIdx] ?? '', 13);
+    const rawId = sanitizePersonID(cols[idIdx] ?? '', 13);
     const rawResult = (cols[resIdx] ?? '').trim();
     const isSeed = isSeedTestID(rawId);
-    const realValid = validateThaiIDChecksum(rawId);
+    const check = validatePersonID(rawId);
+    const realValid = check.valid;
     const isValidId = rawId.length === 13 && (realValid || (USE_MOCK_DATA && isSeed));
     const existsInSystem = existingIDs.has(rawId);
     const isValidResult = (ADMISSION_RESULT_OPTIONS as readonly string[]).includes(rawResult);
 
     let validationMessage = 'พร้อมนำเข้า';
     if (rawId.length !== 13) {
-      validationMessage = 'เลขบัตรประชาชนไม่ครบ 13 หลัก';
+      validationMessage = 'เลขประจำตัวไม่ครบ 13 ตัวอักษร';
     } else if (!isValidId) {
-      validationMessage = 'Check digit ไม่ถูกต้อง';
+      validationMessage = 'รูปแบบเลขบัตรไม่ถูกต้อง (รองรับบัตรไทย 13 หลัก, G + 12 หลัก หรือ 00 + 11 หลัก)';
     } else if (!existsInSystem) {
-      validationMessage = 'ไม่พบเลขบัตรนี้ในระบบ';
+      validationMessage = 'ไม่พบเลขประจำตัวนี้ในระบบ';
     } else if (!isValidResult) {
       validationMessage = 'ค่า AdmissionResult ไม่ตรงสเปก';
     } else if (isSeed && !realValid) {
@@ -328,8 +329,9 @@ export function parseResultsCSV(
   return { rows };
 }
 
-const MAX_PDF_BYTES = 4 * 1024 * 1024; // 4 MB (สอดคล้องกับเพดานฝั่ง Google Apps Script)
-const MAX_DECODED_IMAGE_BYTES = 4.5 * 1024 * 1024;
+const MAX_PDF_BYTES = 2 * 1024 * 1024; // 2 MB (สอดคล้องกับเพดานฝั่ง Google Apps Script)
+const MAX_DECODED_IMAGE_BYTES = 1 * 1024 * 1024; // 1 MB หลังบีบอัด
+const DEFAULT_MAX_TOTAL_UPLOAD_MB = 7;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -347,8 +349,34 @@ function estimateBase64Bytes(dataUrl: string): number {
 }
 
 /**
+ * Validates combined decoded size of uploaded files against the per-request budget
+ * to avoid oversized JSON payloads hitting GAS timeouts or Drive quota spikes.
+ */
+export function validateTotalUploadSize(
+  metas: Array<{ dataUrl?: string } | undefined | null>,
+  maxTotalMB = DEFAULT_MAX_TOTAL_UPLOAD_MB
+): { ok: boolean; totalMB: number; message?: string } {
+  const maxBytes = maxTotalMB * 1024 * 1024;
+  let totalBytes = 0;
+  for (const meta of metas) {
+    if (meta && meta.dataUrl && meta.dataUrl.startsWith('data:')) {
+      totalBytes += estimateBase64Bytes(meta.dataUrl);
+    }
+  }
+  const totalMB = Math.round((totalBytes / (1024 * 1024)) * 100) / 100;
+  if (totalBytes > maxBytes) {
+    return {
+      ok: false,
+      totalMB,
+      message: `ขนาดไฟล์รวมกัน ${totalMB.toFixed(2)} MB เกินเพดาน ${maxTotalMB} MB ต่อครั้ง แนะนำถ่ายรูปหน้าเอกสารแทน PDF (ระบบย่อขนาดให้อัตโนมัติ)`,
+    };
+  }
+  return { ok: true, totalMB };
+}
+
+/**
  * Compresses images client-side via HTML5 Canvas.
- * Reads real PDF files (up to 4 MB) as Data URLs so Google Apps Script uploads them to Google Drive.
+ * Reads real PDF files (up to 2 MB) as Data URLs so Google Apps Script uploads them to Google Drive.
  */
 export async function compressImageWithCanvas(
   file: File,
@@ -369,7 +397,7 @@ export async function compressImageWithCanvas(
       throw new Error('รองรับเฉพาะไฟล์รูปภาพ (JPG/PNG) และไฟล์ PDF เท่านั้น');
     }
     if (file.size > MAX_PDF_BYTES) {
-      throw new Error('ขนาดไฟล์ใหญ่เกิน 4 MB กรุณาย่อไฟล์ก่อนอัปโหลด');
+      throw new Error('ขนาดไฟล์ PDF ใหญ่เกิน 2 MB กรุณาย่อไฟล์ก่อนอัปโหลด');
     }
     const dataUrl = await readFileAsDataUrl(file);
     return {
@@ -409,7 +437,7 @@ export async function compressImageWithCanvas(
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
         const compressedBytes = estimateBase64Bytes(dataUrl);
         if (compressedBytes > MAX_DECODED_IMAGE_BYTES) {
-          reject(new Error('ขนาดไฟล์หลังบีบอัดยังใหญ่เกิน 4.5 MB กรุณาลดความละเอียดรูปภาพ'));
+          reject(new Error('ขนาดไฟล์รูปภาพหลังบีบอัดยังใหญ่เกิน 1 MB กรุณาลดความละเอียดรูปภาพ'));
           return;
         }
         const compressedSizeKB = Math.max(1, Math.round(compressedBytes / 1024));
