@@ -146,6 +146,7 @@ export const Step1FormTab: React.FC = () => {
 
   // School & phone
   const [phone, setPhone] = useState('');
+  const [guardianPhone, setGuardianPhone] = useState('');
   const [prevSchool, setPrevSchool] = useState('');
   const [prevSchoolProvince, setPrevSchoolProvince] = useState('กำแพงเพชร');
   const [gpax, setGpax] = useState('');
@@ -341,7 +342,8 @@ export const Step1FormTab: React.FC = () => {
       }
     }
 
-    setPhone(existing.Phone);
+    setPhone(sanitizeDigits(existing.Phone || '', 10));
+    setGuardianPhone(sanitizeDigits(existing.GuardianPhone || '', 10));
     setPrevSchool(existing.PrevSchool);
     setPrevSchoolProvince(existing.PrevSchoolProvince || 'กำแพงเพชร');
     setGpax(existing.GPAX);
@@ -557,6 +559,14 @@ export const Step1FormTab: React.FC = () => {
       setErrorMsg('กรุณาระบุโรงเรียนเดิมและจังหวัดของโรงเรียนเดิมให้ครบถ้วน');
       return;
     }
+    if (phone.length < 9 || phone.length > 10) {
+      setErrorMsg('กรุณากรอกเบอร์นักเรียนเป็นตัวเลขเท่านั้น 9–10 หลัก (ไม่ใส่เว้นวรรคหรือ -)');
+      return;
+    }
+    if (guardianPhone.length < 9 || guardianPhone.length > 10) {
+      setErrorMsg('กรุณากรอกเบอร์โทรผู้ปกครองเป็นตัวเลขเท่านั้น 9–10 หลัก (ไม่ใส่เว้นวรรคหรือ -)');
+      return;
+    }
     if (houseCode.length !== 11) {
       setErrorMsg('รหัสประจำบ้านต้องเป็นตัวเลขครบ 11 หลัก');
       return;
@@ -615,7 +625,8 @@ export const Step1FormTab: React.FC = () => {
       TrackChoice2: isGeneralM4 ? rankedTracks[1] : '',
       TrackChoice3: isGeneralM4 ? rankedTracks[2] : '',
       TrackChoice4: isGeneralM4 ? rankedTracks[3] : '',
-      Phone: phone,
+      Phone: sanitizeDigits(phone, 10),
+      GuardianPhone: sanitizeDigits(guardianPhone, 10),
       PrevSchool: prevSchool,
       PrevSchoolProvince: prevSchoolProvince,
       GPAX: gpax,
@@ -701,6 +712,7 @@ export const Step1FormTab: React.FC = () => {
     setReligionMode(RELIGION_MAIN_OPTION);
     setReligionCustom('');
     setPhone('');
+    setGuardianPhone('');
     setPrevSchool('');
     setPrevSchoolProvince('กำแพงเพชร');
     setGpax('');
@@ -944,9 +956,15 @@ export const Step1FormTab: React.FC = () => {
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">เบอร์โทรศัพท์ติดต่อ</dt>
-              <dd className="font-medium text-slate-900 mt-0.5 tabular-nums">
+              <dt className="text-xs text-slate-500">เบอร์นักเรียน</dt>
+              <dd className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
                 {submittedRecord.Phone || '-'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">เบอร์โทรผู้ปกครอง</dt>
+              <dd className="font-mono font-medium text-slate-900 mt-0.5 tabular-nums">
+                {submittedRecord.GuardianPhone || '-'}
               </dd>
             </div>
             <div>
@@ -1250,16 +1268,40 @@ export const Step1FormTab: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เบอร์โทรศัพท์ <span className="text-rose-600">*</span>
+                เบอร์นักเรียน <span className="text-rose-600">*</span>
               </label>
               <input
                 type="tel"
+                inputMode="numeric"
+                maxLength={10}
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="เช่น 081-234-5678"
-                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+                onChange={(e) => setPhone(sanitizeDigits(e.target.value, 10))}
+                placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0812345678"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                กรอกเฉพาะตัวเลข 9–10 หลักติดกัน ห้ามใส่ช่องว่างหรือเครื่องหมาย -
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                เบอร์โทรผู้ปกครอง <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                required
+                value={guardianPhone}
+                onChange={(e) => setGuardianPhone(sanitizeDigits(e.target.value, 10))}
+                placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0891234567"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[#4B236E]/20 focus:border-[#4B236E]"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                กรอกเฉพาะตัวเลข 9–10 หลักติดกัน ห้ามใส่ช่องว่างหรือเครื่องหมาย -
+              </p>
             </div>
 
             {/* 1.1 วันเดือนปีเกิด แบบ พ.ศ. เท่านั้น */}

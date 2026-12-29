@@ -227,7 +227,8 @@ export async function downloadSlipAsPdf(record: StudentRecord): Promise<void> {
     `${record.PrevSchool || '-'}${record.PrevSchoolProvince ? ` (จังหวัด${record.PrevSchoolProvince})` : ''}`
   );
   addField(grid, 'ผลการเรียนเฉลี่ยสะสม', record.GPAX || '-');
-  addField(grid, 'เบอร์โทรศัพท์ติดต่อ', record.Phone || '-');
+  addField(grid, 'เบอร์นักเรียน', record.Phone || '-', { mono: true });
+  addField(grid, 'เบอร์โทรผู้ปกครอง', record.GuardianPhone || '-', { mono: true });
   addField(
     grid,
     'เอกสารประกอบที่ใช้',

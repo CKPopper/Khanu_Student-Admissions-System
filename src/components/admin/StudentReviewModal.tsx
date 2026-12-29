@@ -21,7 +21,7 @@ import {
   TRACK_OPTIONS_M1,
   TRACK_OPTIONS_M4,
 } from '../../types';
-import { formatThaiDateTime, formatThaiID } from '../../utils';
+import { formatThaiDateTime, formatThaiID, sanitizeDigits } from '../../utils';
 
 interface StudentReviewModalProps {
   student: StudentRecord;
@@ -51,7 +51,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
   const [lastName, setLastName] = useState(student.LastName);
   const [level, setLevel] = useState<LevelOption>(student.Level);
   const [trackChoice, setTrackChoice] = useState(student.TrackChoice);
-  const [phone, setPhone] = useState(student.Phone);
+  const [phone, setPhone] = useState(sanitizeDigits(student.Phone || '', 10));
   const [gpax, setGpax] = useState(student.GPAX);
 
   // Step statuses & remarks
@@ -138,7 +138,8 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
     if (lastName.trim() !== student.LastName) partial.LastName = lastName.trim();
     if (level !== student.Level) partial.Level = level;
     if (trackChoice !== student.TrackChoice) partial.TrackChoice = trackChoice;
-    if (phone.trim() !== student.Phone) partial.Phone = phone.trim();
+    const cleanPhone = sanitizeDigits(phone, 10);
+    if (cleanPhone !== student.Phone) partial.Phone = cleanPhone;
     if (gpax.trim() !== student.GPAX) partial.GPAX = gpax.trim();
 
     if (statusS1 !== student.Status_S1) partial.Status_S1 = statusS1;
@@ -374,7 +375,9 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
                   )}
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">GPAX / เบอร์โทร</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    GPAX / เบอร์นักเรียน (ตัวเลขเท่านั้น)
+                  </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
                       type="text"
@@ -384,13 +387,20 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
                       className="w-full h-10 px-2 rounded-lg border border-slate-300 text-xs tabular-nums"
                     />
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="โทร"
-                      className="w-full h-10 px-2 rounded-lg border border-slate-300 text-xs tabular-nums"
+                      onChange={(e) => setPhone(sanitizeDigits(e.target.value, 10))}
+                      placeholder="เช่น 0812345678 (ไม่มี -)"
+                      className="w-full h-10 px-2 rounded-lg border border-slate-300 text-xs font-mono tabular-nums placeholder:font-sans"
                     />
                   </div>
+                  {student.GuardianPhone && (
+                    <p className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
+                      เบอร์ผู้ปกครอง: {student.GuardianPhone}
+                    </p>
+                  )}
                 </div>
               </div>
             </section>

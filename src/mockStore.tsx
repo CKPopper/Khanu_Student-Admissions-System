@@ -64,7 +64,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       TrackChoice2: '',
       TrackChoice3: '',
       TrackChoice4: '',
-      Phone: '089-412-5588',
+      Phone: '0894125588',
       PrevSchool: 'โรงเรียนขาณุวิทยา',
       PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.78',
@@ -135,7 +135,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       TrackChoice2: 'ภาษาจีน',
       TrackChoice3: 'ภาษาไทย และสังคมศึกษา',
       TrackChoice4: 'ทั่วไป',
-      Phone: '081-904-3321',
+      Phone: '0819043321',
       PrevSchool: 'โรงเรียนสลกบาตรวิทยา',
       PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.25',
@@ -203,7 +203,7 @@ function createInitialSeedStudents(): StudentRecord[] {
       Level: 'ม.1',
       ApplyType: 'รอบทั่วไป (นอกเขตพื้นที่บริการ)',
       TrackChoice: 'ไม่ต้องเลือกแผนการเรียน',
-      Phone: '092-311-7745',
+      Phone: '0923117745',
       PrevSchool: 'โรงเรียนอนุบาลขาณุวรลักษบุรี',
       PrevSchoolProvince: 'กำแพงเพชร',
       GPAX: '3.12',
@@ -298,6 +298,7 @@ export interface SubmitStep1Payload {
   TrackChoice3?: string;
   TrackChoice4?: string;
   Phone: string;
+  GuardianPhone?: string;
   PrevSchool: string;
   PrevSchoolProvince: string;
   GPAX: string;
@@ -896,7 +897,11 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           TrackChoice2: resolvedTrack2,
           TrackChoice3: resolvedTrack3,
           TrackChoice4: resolvedTrack4,
-          Phone: payload.Phone.trim(),
+          Phone: sanitizeDigits(payload.Phone, 10),
+          GuardianPhone:
+            payload.GuardianPhone !== undefined
+              ? sanitizeDigits(payload.GuardianPhone, 10)
+              : existing.GuardianPhone || '',
           PrevSchool: payload.PrevSchool.trim(),
           PrevSchoolProvince: payload.PrevSchoolProvince.trim(),
           GPAX: payload.GPAX.trim(),
@@ -942,7 +947,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           TrackChoice2: resolvedTrack2,
           TrackChoice3: resolvedTrack3,
           TrackChoice4: resolvedTrack4,
-          Phone: payload.Phone.trim(),
+          Phone: sanitizeDigits(payload.Phone, 10),
           PrevSchool: payload.PrevSchool.trim(),
           PrevSchoolProvince: payload.PrevSchoolProvince.trim(),
           GPAX: payload.GPAX.trim(),
@@ -983,7 +988,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           GuardianName: '',
           GuardianID: '',
           GuardianOccupation: '',
-          GuardianPhone: '',
+          GuardianPhone: sanitizeDigits(payload.GuardianPhone || '', 10),
           SubmittedAt_S2: '',
           Status_S2: 'ยังไม่ได้ดำเนินการ',
           Remark_S2: '',
@@ -1087,18 +1092,18 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         FatherName: payload.FatherName.trim(),
         FatherID: sanitizePersonID(payload.FatherID, 13),
         FatherOccupation: payload.FatherOccupation.trim(),
-        FatherPhone: payload.FatherPhone.trim(),
+        FatherPhone: sanitizeDigits(payload.FatherPhone, 10),
         MotherName: payload.MotherName.trim(),
         MotherID: sanitizePersonID(payload.MotherID, 13),
         MotherOccupation: payload.MotherOccupation.trim(),
-        MotherPhone: payload.MotherPhone.trim(),
+        MotherPhone: sanitizeDigits(payload.MotherPhone, 10),
         GuardianRelation: payload.GuardianRelation,
         GuardianName: payload.GuardianName.trim(),
         GuardianID: sanitizePersonID(payload.GuardianID, 13),
         GuardianOccupation: payload.GuardianOccupation.trim(),
-        GuardianPhone: payload.GuardianPhone.trim(),
+        GuardianPhone: sanitizeDigits(payload.GuardianPhone, 10),
         Nickname: payload.Nickname?.trim() ?? existing.Nickname ?? '',
-        StudentPhone: payload.StudentPhone?.trim() ?? existing.StudentPhone ?? '',
+        StudentPhone: sanitizeDigits(payload.StudentPhone ?? existing.StudentPhone ?? '', 10),
         BirthPlaceJSON: payload.BirthPlaceJSON ?? existing.BirthPlaceJSON ?? '',
         HealthJSON: payload.HealthJSON ?? existing.HealthJSON ?? '',
         DisadvantageJSON: payload.DisadvantageJSON ?? existing.DisadvantageJSON ?? '',

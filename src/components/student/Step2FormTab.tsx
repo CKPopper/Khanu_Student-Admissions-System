@@ -1616,7 +1616,7 @@ export const Step2FormTab: React.FC = () => {
                         onChange={(e) =>
                           updateDraft('studentPhone', sanitizeDigits(e.target.value, 10))
                         }
-                        placeholder="ตัวอย่าง: 0812345678 (ตัวเลขเท่านั้น)"
+                        placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0812345678"
                         className={`${inputCls} font-mono tabular-nums`}
                       />
                     </div>
@@ -2368,7 +2368,7 @@ export const Step2FormTab: React.FC = () => {
                         onChange={(e) =>
                           updateFather({ phone: sanitizeDigits(e.target.value, 10) })
                         }
-                        placeholder="ตัวเลขเท่านั้น เช่น 0812345678"
+                        placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0812345678"
                         className={`${inputCls} font-mono tabular-nums`}
                       />
                     </div>
@@ -2535,7 +2535,7 @@ export const Step2FormTab: React.FC = () => {
                         onChange={(e) =>
                           updateMother({ phone: sanitizeDigits(e.target.value, 10) })
                         }
-                        placeholder="ตัวเลขเท่านั้น เช่น 0891234567"
+                        placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0891234567"
                         className={`${inputCls} font-mono tabular-nums`}
                       />
                     </div>
@@ -2785,7 +2785,7 @@ export const Step2FormTab: React.FC = () => {
                         onChange={(e) =>
                           updateDraft('guardianPhone', sanitizeDigits(e.target.value, 10))
                         }
-                        placeholder="ตัวเลขเท่านั้น"
+                        placeholder="ตัวเลขเท่านั้น ไม่ใส่เว้นวรรคหรือ - เช่น 0891234567"
                         className={`${inputCls} font-mono tabular-nums`}
                       />
                     </div>
