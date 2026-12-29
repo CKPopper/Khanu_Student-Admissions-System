@@ -74,21 +74,21 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
   const docSlots: DocSlot[] = [
     {
       key: 'PhotoURL',
-      label: 'รูปถ่ายผู้สมัคร (PhotoURL)',
+      label: 'บัตรประชาชน (PhotoURL)',
       url: student.PhotoURL,
       uploaded: Boolean(student.PhotoURL),
       fileName: student.PhotoMeta?.fileName,
     },
     {
       key: 'DocURL',
-      label: `เอกสาร ${student.DocType} (DocURL)`,
+      label: 'ทะเบียนบ้านนักเรียน (DocURL)',
       url: student.DocURL,
       uploaded: Boolean(student.DocURL),
       fileName: student.DocMeta?.fileName,
     },
     {
       key: 'SpecialDocURL',
-      label: 'เอกสารเฉพาะประเภท (SpecialDocURL)',
+      label: `เอกสาร ${student.DocType || 'ปพ.1 / ปพ.7'} (SpecialDocURL)`,
       url: student.SpecialDocURL,
       uploaded: Boolean(student.SpecialDocURL),
       fileName: student.SpecialDocMeta?.fileName,
@@ -462,7 +462,7 @@ export const StudentReviewModal: React.FC<StudentReviewModalProps> = ({
                         type="text"
                         value={row.remark}
                         onChange={(e) => row.setRemark(e.target.value)}
-                        placeholder="เช่น รูปถ่ายไม่ชัด กรุณาอัปโหลดใหม่"
+                        placeholder="เช่น ภาพเอกสารไม่ชัด กรุณาอัปโหลดใหม่"
                         className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm"
                       />
                     </div>

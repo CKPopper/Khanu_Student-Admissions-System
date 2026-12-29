@@ -118,7 +118,7 @@ export const StatusCheckTab: React.FC = () => {
           stepNo: 1,
           tab: 'step1',
           title: 'ขั้นที่ 1 · รับสมัครและเอกสารเบื้องต้น',
-          subtitle: 'ข้อมูลผู้สมัคร รูปถ่าย และ ปพ.1 / ปพ.7',
+          subtitle: 'ข้อมูลผู้สมัคร บัตรประชาชน ทะเบียนบ้านนักเรียน และ ปพ.1 / ปพ.7',
           status: result.Status_S1,
           remark: result.Remark_S1,
         },

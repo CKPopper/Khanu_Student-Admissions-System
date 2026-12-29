@@ -1890,7 +1890,7 @@ export const Step1FormTab: React.FC = () => {
               <div className="space-y-0.5">
                 <p className="font-semibold">ประเภทโควตา (ม.4) ระบบล็อกข้ามการเลือกแผนและอัปโหลดไฟล์</p>
                 <p className="text-xs text-[#4B236E]/90 leading-relaxed">
-                  ผู้สมัคร ม.4 ประเภทโควตา ไม่ต้องเลือกแผนการเรียน และไม่ต้องอัปโหลดรูปถ่ายหรือเอกสารในขั้นตอนที่ 1 สามารถตรวจสอบข้อมูลและกดยืนยันส่งใบสมัครได้ทันที
+                  ผู้สมัคร ม.4 ประเภทโควตา ไม่ต้องเลือกแผนการเรียน และไม่ต้องอัปโหลดเอกสารในขั้นตอนที่ 1 สามารถตรวจสอบข้อมูลและกดยืนยันส่งใบสมัครได้ทันที
                 </p>
               </div>
             </div>
@@ -2161,7 +2161,7 @@ export const Step1FormTab: React.FC = () => {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                อัปโหลดรูปถ่ายและเอกสารประกอบ
+                อัปโหลดเอกสารประกอบการสมัคร
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isQuotaM4
@@ -2186,33 +2186,33 @@ export const Step1FormTab: React.FC = () => {
                 ผู้สมัคร ม.4 ประเภท &ldquo;โควตา&rdquo; ไม่ต้องอัปโหลดไฟล์ในขั้นตอนนี้
               </p>
               <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                ระบบล็อกส่วนอัปโหลดรูปถ่ายและเอกสารประกอบไว้ให้อัตโนมัติ เพื่อลดความยุ่งยากในการสมัคร สามารถตรวจสอบความยินยอมด้านล่างแล้วกดส่งใบสมัครได้ทันที
+                ระบบล็อกส่วนอัปโหลดเอกสารประกอบการสมัครไว้ให้อัตโนมัติ เพื่อลดความยุ่งยากในการสมัคร สามารถตรวจสอบความยินยอมด้านล่างแล้วกดส่งใบสมัครได้ทันที
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <FileUploadBox
-                label="รูปถ่ายหน้าตรง"
-                hint="ชุดนักเรียน พื้นหลังสีสุภาพ ชัดเจน"
+                label="บัตรประชาชน"
+                hint="ภาพถ่ายหรือสแกนบัตรประชาชนนักเรียนให้ชัดเจน"
                 meta={photoMeta}
                 busy={compressingField === 'photo'}
                 onPick={(f) => void handleFileChange('photo', f)}
                 onClear={() => setPhotoMeta(undefined)}
-                accept="image/*"
+                accept="image/*,application/pdf"
               />
               <FileUploadBox
-                label={`เอกสาร ${docType}`}
-                hint={docType === 'ปพ.1' ? 'ระเบียนแสดงผลการเรียน' : 'ใบรับรองความเป็นนักเรียน'}
+                label="ทะเบียนบ้านนักเรียน"
+                hint="หน้าที่มีชื่อนักเรียน ชัดเจน"
                 meta={docMeta}
                 busy={compressingField === 'doc'}
                 onPick={(f) => void handleFileChange('doc', f)}
                 onClear={() => setDocMeta(undefined)}
                 accept="image/*,application/pdf"
               />
-              {/* 1.6 เอกสารเพิ่มเติม */}
+              {/* 1.6 เอกสาร ปพ.1 / ปพ.7 */}
               <FileUploadBox
-                label="เอกสารเพิ่มเติม (ไม่บังคับ)"
-                hint="เช่น ใบเปลี่ยนชื่อ-สกุล เกียรติบัตรผลงาน หรือหลักฐานประกอบการสมัครอื่นๆ"
+                label={`เอกสาร ${docType}`}
+                hint={docType === 'ปพ.1' ? 'ระเบียนแสดงผลการเรียน (ปพ.1)' : 'ใบรับรองความเป็นนักเรียน (ปพ.7)'}
                 meta={specialDocMeta}
                 busy={compressingField === 'special'}
                 onPick={(f) => void handleFileChange('special', f)}

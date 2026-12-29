@@ -550,9 +550,10 @@ function handleSubmitStep1_(payload) {
   if (!isQuotaM4) {
     try {
       validateTotalUploadSize_([payload.PhotoMeta, payload.DocMeta, payload.SpecialDocMeta], 7);
-      photoUrl = maybeUploadFile_(id, 'Photo', payload.PhotoMeta);
-      docUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.DocMeta);
-      specialUrl = maybeUploadFile_(id, 'SpecialDoc', payload.SpecialDocMeta);
+      // คงชื่อคอลัมน์ใน Google Sheets (PhotoURL / DocURL / SpecialDocURL) ไว้เพื่อไม่ให้กระทบข้อมูลเดิม
+      photoUrl = maybeUploadFile_(id, 'IDCard_S1', payload.PhotoMeta); // บัตรประชาชน
+      docUrl = maybeUploadFile_(id, 'HouseReg_S1', payload.DocMeta); // ทะเบียนบ้านนักเรียน
+      specialUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.SpecialDocMeta); // เอกสาร ปพ.1 / ปพ.7
     } catch (uploadErr) {
       return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
     }
