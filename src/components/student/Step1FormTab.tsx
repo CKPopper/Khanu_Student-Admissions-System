@@ -2233,12 +2233,26 @@ export const Step1FormTab: React.FC = () => {
                   : 'แนะนำถ่ายรูปจากมือถือ (ย่ออัตโนมัติ) หรือ PDF ไม่เกิน 2 MB/ไฟล์ (รวมไม่เกิน 7 MB)'}
               </p>
             </div>
-            {isQuotaM4 && (
+            {isQuotaM4 ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1">
                 <Lock className="w-3.5 h-3.5" />
                 <span>ล็อกไว้ (ไม่ต้องอัปโหลดไฟล์)</span>
               </span>
-            )}
+            ) : (() => {
+              const sizeInfo = validateTotalUploadSize([photoMeta, docMeta, specialDocMeta], 7);
+              if (sizeInfo.totalMB <= 0) return null;
+              return (
+                <span
+                  className={`inline-flex items-center gap-1 text-xs font-mono tabular-nums px-2.5 py-1 rounded-lg border ${
+                    sizeInfo.ok
+                      ? 'bg-slate-50 border-slate-200 text-slate-700'
+                      : 'bg-rose-50 border-rose-200 text-rose-700 font-semibold'
+                  }`}
+                >
+                  ขนาดรวม {sizeInfo.totalMB.toFixed(2)} / 7.00 MB
+                </span>
+              );
+            })()}
           </div>
 
           {isQuotaM4 ? (

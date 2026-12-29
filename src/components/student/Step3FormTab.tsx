@@ -488,9 +488,29 @@ export const Step3FormTab: React.FC = () => {
           )}
 
           <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-            <p className="text-xs text-slate-500">
-              แนะนำถ่ายรูปจากมือถือ (ย่ออัตโนมัติ) หรือ PDF ไม่เกิน 2 MB/ไฟล์ (รวมไม่เกิน 7 MB — ทยอยส่งทีละไฟล์ได้)
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">
+                แนะนำถ่ายรูปจากมือถือ (ย่ออัตโนมัติ) หรือ PDF ไม่เกิน 2 MB/ไฟล์ (รวมไม่เกิน 7 MB — ทยอยส่งทีละไฟล์ได้)
+              </p>
+              {(() => {
+                const sizeInfo = validateTotalUploadSize(
+                  [porPor1FullMeta, houseRegMeta, idCardMeta, guardianHouseRegMeta, otherDocMeta],
+                  7
+                );
+                if (sizeInfo.totalMB <= 0) return null;
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-mono tabular-nums px-2.5 py-1 rounded-lg border shrink-0 ${
+                      sizeInfo.ok
+                        ? 'bg-slate-50 border-slate-200 text-slate-700'
+                        : 'bg-rose-50 border-rose-200 text-rose-700 font-semibold'
+                    }`}
+                  >
+                    ขนาดไฟล์ใหม่รวม {sizeInfo.totalMB.toFixed(2)} / 7.00 MB
+                  </span>
+                );
+              })()}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Step3FileSlot
               title="1. ปพ.1 สำเร็จการศึกษา (บังคับ)"

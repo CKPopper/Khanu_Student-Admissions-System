@@ -563,10 +563,14 @@ function handleSubmitStep1_(payload) {
   if (!isQuotaM4) {
     try {
       validateTotalUploadSize_([payload.PhotoMeta, payload.DocMeta, payload.SpecialDocMeta], 7);
+      var hasS1Upload = [payload.PhotoMeta, payload.DocMeta, payload.SpecialDocMeta].some(function (m) {
+        return Boolean(m && m.dataUrl && String(m.dataUrl).indexOf('data:') === 0);
+      });
+      var s1Folder = hasS1Upload ? getOrCreateStudentFolder_(id) : null;
       // คงชื่อคอลัมน์ใน Google Sheets (PhotoURL / DocURL / SpecialDocURL) ไว้เพื่อไม่ให้กระทบข้อมูลเดิม
-      photoUrl = maybeUploadFile_(id, 'IDCard_S1', payload.PhotoMeta); // บัตรประชาชน
-      docUrl = maybeUploadFile_(id, 'HouseReg_S1', payload.DocMeta); // ทะเบียนบ้านนักเรียน
-      specialUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.SpecialDocMeta); // เอกสาร ปพ.1 / ปพ.7
+      photoUrl = maybeUploadFile_(id, 'IDCard_S1', payload.PhotoMeta, s1Folder); // บัตรประชาชน
+      docUrl = maybeUploadFile_(id, 'HouseReg_S1', payload.DocMeta, s1Folder); // ทะเบียนบ้านนักเรียน
+      specialUrl = maybeUploadFile_(id, 'Doc_' + String(payload.DocType || 'PP1'), payload.SpecialDocMeta, s1Folder); // เอกสาร ปพ.1 / ปพ.7
     } catch (uploadErr) {
       return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
     }
@@ -925,20 +929,25 @@ function handleSubmitStep3_(payload) {
   var guardianHouseUrl = '';
   var otherUrl = '';
   try {
-    validateTotalUploadSize_([
+    var s3Metas = [
       payload.PorPor1FullMeta,
       payload.HouseRegMeta,
       payload.IDCardMeta,
       payload.GuardianHouseRegMeta,
       payload.OtherDocMeta,
-    ], 7);
+    ];
+    validateTotalUploadSize_(s3Metas, 7);
+    var hasS3Upload = s3Metas.some(function (m) {
+      return Boolean(m && m.dataUrl && String(m.dataUrl).indexOf('data:') === 0);
+    });
+    var s3Folder = hasS3Upload ? getOrCreateStudentFolder_(id) : null;
     // คงชื่อคอลัมน์เดิมใน Google Sheets (PorPor1FullURL / HouseRegURL / IDCardURL / OtherDocURL)
     // และเพิ่ม GuardianHouseRegURL ต่อท้าย เพื่อไม่ให้กระทบข้อมูลเดิมในชีต
-    pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta); // 1. ปพ.1 สำเร็จการศึกษา
-    houseUrl = maybeUploadFile_(id, 'FatherHouseReg', payload.HouseRegMeta); // 2. ทะเบียนบ้านบิดา
-    idCardUrl = maybeUploadFile_(id, 'MotherHouseReg', payload.IDCardMeta); // 3. ทะเบียนบ้านมารดา
-    guardianHouseUrl = maybeUploadFile_(id, 'GuardianHouseReg', payload.GuardianHouseRegMeta); // 4. ทะเบียนบ้านผู้ปกครอง
-    otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta); // 5. เอกสารอื่นๆ
+    pp1Url = maybeUploadFile_(id, 'PorPor1Full', payload.PorPor1FullMeta, s3Folder); // 1. ปพ.1 สำเร็จการศึกษา
+    houseUrl = maybeUploadFile_(id, 'FatherHouseReg', payload.HouseRegMeta, s3Folder); // 2. ทะเบียนบ้านบิดา
+    idCardUrl = maybeUploadFile_(id, 'MotherHouseReg', payload.IDCardMeta, s3Folder); // 3. ทะเบียนบ้านมารดา
+    guardianHouseUrl = maybeUploadFile_(id, 'GuardianHouseReg', payload.GuardianHouseRegMeta, s3Folder); // 4. ทะเบียนบ้านผู้ปกครอง
+    otherUrl = maybeUploadFile_(id, 'OtherDoc', payload.OtherDocMeta, s3Folder); // 5. เอกสารอื่นๆ
   } catch (uploadErr) {
     return { ok: false, error: 'VALIDATION_ERROR', message: String(uploadErr.message || uploadErr) };
   }
@@ -1094,7 +1103,8 @@ function handleAdminGetAll_(token) {
   var logSheet = ensureSheet_(ss, SHEET_NAMES.LOGS, LOG_HEADERS);
 
   var students = sheetToObjects_(studentSheet, STUDENT_HEADERS).map(normalizeStudentOut_);
-  var logs = sheetToObjects_(logSheet, LOG_HEADERS).reverse();
+  // ส่งกลับเฉพาะประวัติ 300 รายการล่าสุดเพื่อกัน JSON ใหญ่เกินไป (ข้อมูลเก่ายังอยู่ครบในชีต Admin_Logs)
+  var logs = sheetToObjects_(logSheet, LOG_HEADERS).slice(-300).reverse();
   var config = getConfigFlags_();
 
   return { ok: true, data: { students: students, logs: logs, config: config, role: session.role } };
@@ -1107,7 +1117,7 @@ function handleAdminUpdateStudent_(token, payload) {
   }
   var user = session.username;
 
-  var id = sanitizeDigits_(payload.nationalId || payload.NationalID || '', 13);
+  var id = sanitizePersonId_(payload.nationalId || payload.NationalID || '', 13);
   var partial = payload.partial || {};
 
   var lock = LockService.getScriptLock();
@@ -1710,7 +1720,13 @@ function validateTotalUploadSize_(metas, maxTotalMB) {
   }
 }
 
-function maybeUploadFile_(nationalId, label, meta) {
+function getOrCreateStudentFolder_(nationalId) {
+  var rootFolder = DriveApp.getFolderById(getOrCreateRootFolderId_());
+  var subIter = rootFolder.getFoldersByName(nationalId);
+  return subIter.hasNext() ? subIter.next() : rootFolder.createFolder(nationalId);
+}
+
+function maybeUploadFile_(nationalId, label, meta, optStudentFolder) {
   if (!meta || !meta.dataUrl || String(meta.dataUrl).indexOf('data:') !== 0) {
     return '';
   }
@@ -1731,9 +1747,7 @@ function maybeUploadFile_(nationalId, label, meta) {
   }
   var blob = Utilities.newBlob(bytes, mimeType, nationalId + '_' + label + '_' + Date.now() + ext);
 
-  var rootFolder = DriveApp.getFolderById(getOrCreateRootFolderId_());
-  var subIter = rootFolder.getFoldersByName(nationalId);
-  var studentFolder = subIter.hasNext() ? subIter.next() : rootFolder.createFolder(nationalId);
+  var studentFolder = optStudentFolder || getOrCreateStudentFolder_(nationalId);
   var file = studentFolder.createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return file.getUrl();
