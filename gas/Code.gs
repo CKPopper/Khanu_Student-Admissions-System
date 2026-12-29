@@ -1269,8 +1269,6 @@ function handleAdminUpdateConfig_(token, payload) {
   if (!guard.ok) return guard.error;
   var user = guard.session.username;
 
-  var key = str_(payload.key);
-  var value = payload.value ? 'true' : 'false';
   var descriptions = {
     IS_OPEN_STEP1: 'เปิดรับสมัครขั้นที่ 1 (สวิตช์หลัก)',
     IS_OPEN_STEP1_M1: 'เปิดรับสมัครขั้นที่ 1 ชั้น ม.1 รอบทั่วไป',
@@ -1280,28 +1278,89 @@ function handleAdminUpdateConfig_(token, payload) {
     IS_OPEN_STEP3: 'เปิดส่งเอกสารเพิ่มเติมขั้นที่ 3',
     IS_OPEN_RESULT: 'เปิดประกาศผลการคัดเลือก',
   };
-  if (!descriptions[key]) {
-    return { ok: false, error: 'VALIDATION_ERROR', message: 'คีย์การตั้งค่าไม่ถูกต้อง' };
+
+  // รองรับทั้งแบบส่งหลายรายการพร้อมกัน { updates: { ... } } และแบบเดี่ยว { key, value }
+  var rawUpdates = {};
+  if (payload && payload.updates && typeof payload.updates === 'object') {
+    rawUpdates = payload.updates;
+  } else {
+    var singleKey = str_(payload && payload.key);
+    if (!singleKey) {
+      return { ok: false, error: 'VALIDATION_ERROR', message: 'ไม่พบรายการตั้งค่าที่ต้องการบันทึก' };
+    }
+    rawUpdates[singleKey] = Boolean(payload && payload.value);
   }
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
-  var data = sheet.getDataRange().getValues();
-  var found = false;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).trim() === key) {
-      sheet.getRange(i + 1, 2).setValue(value);
-      found = true;
-      break;
+  var keysToUpdate = Object.keys(rawUpdates);
+  if (keysToUpdate.length === 0) {
+    return { ok: true, data: getConfigFlags_() };
+  }
+  for (var kIdx = 0; kIdx < keysToUpdate.length; kIdx++) {
+    if (!descriptions[keysToUpdate[kIdx]]) {
+      return {
+        ok: false,
+        error: 'VALIDATION_ERROR',
+        message: 'คีย์การตั้งค่าไม่ถูกต้อง: ' + keysToUpdate[kIdx],
+      };
     }
   }
-  if (!found) {
-    sheet.appendRow([key, value, descriptions[key]]);
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    return {
+      ok: false,
+      error: 'SERVER_BUSY',
+      message: 'ขณะนี้มีการบันทึกข้อมูลพร้อมกันจำนวนมาก กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง',
+    };
   }
-  CacheService.getScriptCache().remove('cfg_flags_v1');
-  appendLog_(user, 'adminUpdateConfig', '-', key + ' → ' + value);
-  SpreadsheetApp.flush();
-  return { ok: true, data: getConfigFlags_() };
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_NAMES.CONFIG, CONFIG_HEADERS);
+    var data = sheet.getDataRange().getValues();
+    var rowMap = {};
+    for (var i = 1; i < data.length; i++) {
+      rowMap[String(data[i][0]).trim()] = i + 1;
+    }
+
+    var changedSummaries = [];
+    for (var u = 0; u < keysToUpdate.length; u++) {
+      var key = keysToUpdate[u];
+      var valStr = rawUpdates[key] ? 'true' : 'false';
+      if (rowMap[key]) {
+        sheet.getRange(rowMap[key], 2).setValue(valStr);
+      } else {
+        sheet.appendRow([key, valStr, descriptions[key]]);
+      }
+      changedSummaries.push(key + ' → ' + valStr);
+    }
+
+    appendLog_(user, 'adminUpdateConfig', '-', changedSummaries.join(', '));
+    SpreadsheetApp.flush();
+    // ล้างแคชหลัง flush เท่านั้น เพื่อป้องกัน Request อื่นอ่านค่าเก่าไปเก็บแคชซ้ำ
+    var cache = CacheService.getScriptCache();
+    cache.remove('cfg_flags_v1');
+
+    var latestRows = sheet.getDataRange().getValues();
+    var latestFlags = {
+      IS_OPEN_STEP1: true,
+      IS_OPEN_STEP1_M1: true,
+      IS_OPEN_STEP1_M4_QUOTA: true,
+      IS_OPEN_STEP1_M4_GENERAL: true,
+      IS_OPEN_STEP2: true,
+      IS_OPEN_STEP3: true,
+      IS_OPEN_RESULT: true,
+    };
+    for (var r = 1; r < latestRows.length; r++) {
+      var lk = String(latestRows[r][0]).trim();
+      if (latestFlags[lk] !== undefined) {
+        latestFlags[lk] = String(latestRows[r][1]).trim().toLowerCase() === 'true';
+      }
+    }
+    cache.put('cfg_flags_v1', JSON.stringify(latestFlags), 30);
+    return { ok: true, data: latestFlags };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function handleAdminListAdmins_(token) {
@@ -1598,7 +1657,7 @@ function getConfigFlags_() {
   for (var i = 1; i < rows.length; i++) {
     var k = String(rows[i][0]).trim();
     if (flags[k] !== undefined) {
-      flags[k] = String(rows[i][1]).toLowerCase() === 'true';
+      flags[k] = String(rows[i][1]).trim().toLowerCase() === 'true';
     }
   }
   cache.put('cfg_flags_v1', JSON.stringify(flags), 30);

@@ -385,6 +385,9 @@ interface MockStoreContextValue {
   jumpToStudentTabWithId: (tab: StudentTab, nationalId: string, birthDateBE?: string) => void;
   configFlags: SystemConfigFlags;
   toggleConfigFlag: (key: keyof SystemConfigFlags) => void;
+  adminUpdateConfigFlags: (
+    updates: Partial<SystemConfigFlags>
+  ) => Promise<ApiResult<SystemConfigFlags>>;
   students: StudentRecord[];
   adminLogs: AdminLogRecord[];
   adminToken: string | null;
@@ -526,6 +529,60 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             setConfigFlags((prev) => ({ ...prev, [key]: prevVal }));
           });
       }
+    },
+    [configFlags, adminToken, adminRole]
+  );
+
+  const adminUpdateConfigFlags = useCallback(
+    async (
+      updates: Partial<SystemConfigFlags>
+    ): Promise<ApiResult<SystemConfigFlags>> => {
+      if (adminToken && adminRole !== 'superadmin') {
+        return {
+          ok: false,
+          error: 'FORBIDDEN',
+          message: 'บัญชีเจ้าหน้าที่ทั่วไป (Staff) ไม่มีสิทธิ์แก้ไขการตั้งค่าระบบ',
+        };
+      }
+      const entries = Object.entries(updates) as Array<[keyof SystemConfigFlags, boolean]>;
+      if (entries.length === 0) {
+        return { ok: true, data: configFlags };
+      }
+
+      if (!USE_MOCK_DATA && adminToken) {
+        try {
+          const res = await gasPost<ApiResult<SystemConfigFlags>>(
+            'adminUpdateConfig',
+            { updates },
+            adminToken
+          );
+          if (res.ok && res.data) {
+            const merged: SystemConfigFlags = { ...configFlags, ...res.data };
+            setConfigFlags((prev) => ({ ...prev, ...res.data }));
+            return { ok: true, data: merged };
+          }
+          if (res.error === 'UNAUTHORIZED') {
+            setAdminToken(null);
+            setAdminUser(null);
+            setAdminRole(null);
+          }
+          return {
+            ok: false,
+            error: res.error || 'VALIDATION_ERROR',
+            message: res.message || 'บันทึกการตั้งค่าไม่สำเร็จ',
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'เชื่อมต่อ Google Apps Script ไม่สำเร็จ',
+          };
+        }
+      }
+
+      const nextFlags: SystemConfigFlags = { ...configFlags, ...updates };
+      setConfigFlags(nextFlags);
+      return { ok: true, data: nextFlags };
     },
     [configFlags, adminToken, adminRole]
   );
@@ -1390,7 +1447,10 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (res.ok && res.data) {
           setStudents(res.data.students);
           setAdminLogs(res.data.logs);
-          if (res.data.config) setConfigFlags(res.data.config);
+          if (res.data.config) {
+            const nextConfig = res.data.config;
+            setConfigFlags((prev) => ({ ...prev, ...nextConfig }));
+          }
           if (res.data.role) {
             setAdminRole(res.data.role === 'superadmin' ? 'superadmin' : 'staff');
           }
@@ -1924,6 +1984,7 @@ export const MockStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         jumpToStudentTabWithId,
         configFlags,
         toggleConfigFlag,
+        adminUpdateConfigFlags,
         students,
         adminLogs,
         adminToken,

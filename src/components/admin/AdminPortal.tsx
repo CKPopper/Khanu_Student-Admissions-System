@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   BarChart3,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   Lock,
   LogOut,
   RefreshCw,
+  Save,
   Search,
   ShieldAlert,
   SlidersHorizontal,
@@ -59,7 +61,7 @@ export const AdminPortal: React.FC = () => {
     adminGetAll,
     adminUpdateStudent,
     configFlags,
-    toggleConfigFlag,
+    adminUpdateConfigFlags,
     students,
     setViewMode,
     resetMockData,
@@ -67,6 +69,59 @@ export const AdminPortal: React.FC = () => {
 
   const isSuperAdmin = adminRole === 'superadmin';
   const [refreshing, setRefreshing] = useState(false);
+
+  const [draftConfig, setDraftConfig] = useState<SystemConfigFlags>(configFlags);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [configFeedback, setConfigFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const changedConfigKeys = useMemo(() => {
+    const keys = Object.keys(configFlags) as Array<keyof SystemConfigFlags>;
+    return keys.filter((k) => draftConfig[k] !== configFlags[k]);
+  }, [draftConfig, configFlags]);
+  const hasConfigChanges = changedConfigKeys.length > 0;
+
+  useEffect(() => {
+    setDraftConfig(configFlags);
+  }, [configFlags]);
+
+  const handleToggleDraftConfig = (key: keyof SystemConfigFlags) => {
+    setConfigFeedback(null);
+    setDraftConfig((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleCancelDraftConfig = () => {
+    setDraftConfig(configFlags);
+    setConfigFeedback(null);
+  };
+
+  const handleSaveConfig = async () => {
+    if (!hasConfigChanges || savingConfig) return;
+    const updates: Partial<SystemConfigFlags> = {};
+    for (const k of changedConfigKeys) {
+      updates[k] = draftConfig[k];
+    }
+    setSavingConfig(true);
+    setConfigFeedback(null);
+    const res = await adminUpdateConfigFlags(updates);
+    setSavingConfig(false);
+
+    if (res.ok && res.data) {
+      setDraftConfig(res.data);
+      setConfigFeedback({
+        type: 'success',
+        message: 'บันทึกการตั้งค่าเรียบร้อยแล้ว',
+      });
+      showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว');
+    } else {
+      setConfigFeedback({
+        type: 'error',
+        message: res.message || 'บันทึกการตั้งค่าไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
+      });
+    }
+  };
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -493,13 +548,13 @@ export const AdminPortal: React.FC = () => {
                     ควบคุมการเปิด-ปิดระบบรับสมัคร
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    กดสวิตช์เพื่อเปิดหรือปิดรับข้อมูลแต่ละขั้นตอนและแต่ละรอบ (มีผลทันทีกับหน้าฝั่งนักเรียน)
+                    ปรับสวิตช์ได้ตามต้องการ แล้วกด &ldquo;บันทึกการตั้งค่า&rdquo; ครั้งเดียวเพื่อลดโหลดระบบ
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={refreshing}
+                disabled={refreshing || savingConfig}
                 onClick={() => void handleRefreshFromGas()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 disabled:opacity-50 shrink-0"
               >
@@ -509,11 +564,22 @@ export const AdminPortal: React.FC = () => {
             </div>
 
             {/* ขั้นที่ 1: แยกสวิตช์หลัก + ระดับชั้น/รอบ */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+            <div
+              className={`rounded-xl border p-3.5 sm:p-4 space-y-3 transition-colors ${
+                draftConfig.IS_OPEN_STEP1 !== configFlags.IS_OPEN_STEP1
+                  ? 'border-amber-300 bg-amber-50/40'
+                  : 'border-slate-200 bg-slate-50/70'
+              }`}
+            >
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900">
                     ขั้นที่ 1 · รับสมัคร และแนบเอกสาร (สวิตช์หลัก)
+                    {draftConfig.IS_OPEN_STEP1 !== configFlags.IS_OPEN_STEP1 && (
+                      <span className="ml-2 text-[11px] font-medium text-amber-700">
+                        (ยังไม่บันทึก)
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     เปิด/ปิดการรับสมัครขั้นที่ 1 ทั้งระบบ หากปิดจะระงับทุกระดับชั้นและทุกรอบด้านล่างทันที
@@ -522,24 +588,25 @@ export const AdminPortal: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <span
                     className={`text-xs font-medium hidden sm:inline ${
-                      configFlags.IS_OPEN_STEP1 ? 'text-emerald-700' : 'text-slate-500'
+                      draftConfig.IS_OPEN_STEP1 ? 'text-emerald-700' : 'text-slate-500'
                     }`}
                   >
-                    {configFlags.IS_OPEN_STEP1 ? 'เปิดรับอยู่' : 'ปิดรับแล้ว'}
+                    {draftConfig.IS_OPEN_STEP1 ? 'เปิดรับอยู่' : 'ปิดรับแล้ว'}
                   </span>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={configFlags.IS_OPEN_STEP1}
+                    aria-checked={draftConfig.IS_OPEN_STEP1}
                     aria-label="เปิดหรือปิดรับสมัครขั้นที่ 1 ทั้งระบบ"
-                    onClick={() => toggleConfigFlag('IS_OPEN_STEP1')}
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] ${
-                      configFlags.IS_OPEN_STEP1 ? 'bg-emerald-600' : 'bg-slate-300'
+                    disabled={savingConfig}
+                    onClick={() => handleToggleDraftConfig('IS_OPEN_STEP1')}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] disabled:opacity-60 disabled:cursor-not-allowed ${
+                      draftConfig.IS_OPEN_STEP1 ? 'bg-emerald-600' : 'bg-slate-300'
                     }`}
                   >
                     <span
                       className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                        configFlags.IS_OPEN_STEP1 ? 'translate-x-6' : 'translate-x-1'
+                        draftConfig.IS_OPEN_STEP1 ? 'translate-x-6' : 'translate-x-1'
                       }`}
                     />
                   </button>
@@ -566,32 +633,52 @@ export const AdminPortal: React.FC = () => {
                     },
                   ] as Array<{ key: keyof SystemConfigFlags; label: string; desc: string }>
                 ).map(({ key, label, desc }) => {
-                  const masterOpen = configFlags.IS_OPEN_STEP1;
-                  const active = configFlags[key];
+                  const masterOpen = draftConfig.IS_OPEN_STEP1;
+                  const active = draftConfig[key];
                   const effectiveOpen = masterOpen && active;
+                  const isDirty = draftConfig[key] !== configFlags[key];
                   return (
                     <div
                       key={key}
                       className={`rounded-lg border p-3 flex items-start justify-between gap-3 transition-colors ${
                         !masterOpen
                           ? 'bg-slate-100/80 border-slate-200 opacity-65'
+                          : isDirty
+                          ? 'bg-amber-50/50 border-amber-300'
                           : active
                           ? 'bg-white border-emerald-200'
                           : 'bg-white border-slate-200'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900">{label}</p>
+                        <p className="text-xs font-semibold text-slate-900">
+                          {label}
+                          {isDirty && (
+                            <span className="ml-1.5 text-[10px] font-medium text-amber-700">
+                              *
+                            </span>
+                          )}
+                        </p>
                         <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
                           {desc}
                         </p>
                         <p
                           className={`text-[11px] font-medium mt-1.5 ${
-                            effectiveOpen ? 'text-emerald-700' : 'text-slate-500'
+                            !masterOpen
+                              ? 'text-slate-500'
+                              : isDirty
+                              ? 'text-amber-700'
+                              : active
+                              ? 'text-emerald-700'
+                              : 'text-slate-500'
                           }`}
                         >
                           {!masterOpen
                             ? 'ปิดตามสวิตช์หลักขั้นที่ 1'
+                            : isDirty
+                            ? active
+                              ? 'เปลี่ยนเป็นเปิด (รอบันทึก)'
+                              : 'เปลี่ยนเป็นปิด (รอบันทึก)'
                             : active
                             ? 'เปิดรับสมัคร'
                             : 'ปิดรับสมัคร'}
@@ -602,8 +689,8 @@ export const AdminPortal: React.FC = () => {
                         role="switch"
                         aria-checked={effectiveOpen}
                         aria-label={`เปิดหรือปิด ${label}`}
-                        disabled={!masterOpen}
-                        onClick={() => toggleConfigFlag(key)}
+                        disabled={!masterOpen || savingConfig}
+                        onClick={() => handleToggleDraftConfig(key)}
                         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] disabled:cursor-not-allowed mt-0.5 ${
                           effectiveOpen ? 'bg-emerald-600' : 'bg-slate-300'
                         }`}
@@ -641,23 +728,45 @@ export const AdminPortal: React.FC = () => {
                   },
                 ] as Array<{ key: keyof SystemConfigFlags; label: string; desc: string }>
               ).map(({ key, label, desc }) => {
-                const active = configFlags[key];
+                const active = draftConfig[key];
+                const isDirty = draftConfig[key] !== configFlags[key];
                 return (
                   <div
                     key={key}
                     className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 transition-colors ${
-                      active ? 'bg-white border-emerald-200' : 'bg-slate-50/70 border-slate-200'
+                      isDirty
+                        ? 'bg-amber-50/50 border-amber-300'
+                        : active
+                        ? 'bg-white border-emerald-200'
+                        : 'bg-slate-50/70 border-slate-200'
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-semibold text-slate-900">{label}</p>
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                        {label}
+                        {isDirty && (
+                          <span className="ml-1.5 text-[10px] font-medium text-amber-700">
+                            *
+                          </span>
+                        )}
+                      </p>
                       <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">{desc}</p>
                       <p
                         className={`text-[11px] font-medium mt-1.5 ${
-                          active ? 'text-emerald-700' : 'text-slate-500'
+                          isDirty
+                            ? 'text-amber-700'
+                            : active
+                            ? 'text-emerald-700'
+                            : 'text-slate-500'
                         }`}
                       >
-                        {active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
+                        {isDirty
+                          ? active
+                            ? 'เปลี่ยนเป็นเปิด (รอบันทึก)'
+                            : 'เปลี่ยนเป็นปิด (รอบันทึก)'
+                          : active
+                          ? 'เปิดใช้งาน'
+                          : 'ปิดใช้งาน'}
                       </p>
                     </div>
                     <button
@@ -665,8 +774,9 @@ export const AdminPortal: React.FC = () => {
                       role="switch"
                       aria-checked={active}
                       aria-label={`เปิดหรือปิด ${label}`}
-                      onClick={() => toggleConfigFlag(key)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] mt-0.5 ${
+                      disabled={savingConfig}
+                      onClick={() => handleToggleDraftConfig(key)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4B236E] disabled:opacity-60 disabled:cursor-not-allowed mt-0.5 ${
                         active ? 'bg-emerald-600' : 'bg-slate-300'
                       }`}
                     >
@@ -679,6 +789,66 @@ export const AdminPortal: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Footer: Status feedback + Save / Cancel buttons */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200/80">
+              <div className="text-xs flex items-center gap-1.5 min-h-[20px]">
+                {savingConfig ? (
+                  <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4B236E]" />
+                    <span>กำลังบันทึกการตั้งค่าลง Google Sheets...</span>
+                  </span>
+                ) : configFeedback?.type === 'success' ? (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{configFeedback.message}</span>
+                  </span>
+                ) : configFeedback?.type === 'error' ? (
+                  <span className="inline-flex items-center gap-1.5 text-rose-700 font-medium">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{configFeedback.message}</span>
+                  </span>
+                ) : hasConfigChanges ? (
+                  <span className="text-amber-700 font-medium">
+                    มีการเปลี่ยนแปลง {changedConfigKeys.length} รายการ (ยังไม่ได้บันทึก)
+                  </span>
+                ) : (
+                  <span className="text-slate-500">
+                    สถานะตรงกับระบบล่าสุดแล้ว · เปลี่ยนสวิตช์แล้วกด &ldquo;บันทึกการตั้งค่า&rdquo;
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {hasConfigChanges && !savingConfig && (
+                  <button
+                    type="button"
+                    onClick={handleCancelDraftConfig}
+                    className="h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors"
+                  >
+                    ยกเลิก
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!hasConfigChanges || savingConfig}
+                  onClick={() => void handleSaveConfig()}
+                  className="h-9 px-4 rounded-lg bg-[#4B236E] hover:bg-[#361752] disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors disabled:cursor-not-allowed"
+                >
+                  {savingConfig ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>กำลังบันทึก...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>บันทึกการตั้งค่า</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </section>
         )}
